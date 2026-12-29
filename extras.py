@@ -17,6 +17,8 @@ from config import (
     THEME,
 )
 
+CSV_UPLOAD_GENERATION = "csv_upload_generation"
+
 
 def _read_csv_bytes(raw_bytes: bytes) -> pd.DataFrame:
     """Yüklenen CSV baytlarını farklı kodlamalarla okur."""
@@ -29,15 +31,27 @@ def _read_csv_bytes(raw_bytes: bytes) -> pd.DataFrame:
     raise ValueError("Dosya kodlaması okunamadı.")
 
 
+def reset_csv_upload_state() -> None:
+    st.session_state[CSV_UPLOAD_GENERATION] = st.session_state.get(CSV_UPLOAD_GENERATION, 0) + 1
+    st.session_state.pop("upload_map", None)
+
+
 def upload_sidebar() -> Optional[dict]:
     """Kenar çubuğunda kullanıcı CSV'sini alır, doğrular ve sütun eşlemesini yönetir."""
     st.sidebar.divider()
+    upload_generation = st.session_state.get(CSV_UPLOAD_GENERATION, 0)
     with st.sidebar.expander("📂 Kendi CSV'ni yükle", expanded=False):
-        uploader = st.sidebar.file_uploader("CSV dosyası", type=["csv"], key="csv_uploader")
-        if st.sidebar.button("Varsayılan veriye dön", key="reset_upload", width="stretch"):
-            st.session_state["csv_uploader"] = None
-            st.session_state.pop("upload_map", None)
-            st.rerun()
+        uploader = st.file_uploader(
+            "CSV dosyası",
+            type=["csv"],
+            key=f"csv_uploader_{upload_generation}",
+        )
+        st.button(
+            "Varsayılan veriye dön",
+            key="reset_upload",
+            width="stretch",
+            on_click=reset_csv_upload_state,
+        )
 
     if uploader is None:
         return None
@@ -67,11 +81,11 @@ def upload_sidebar() -> Optional[dict]:
             "Sayısal özellikler",
             options=numeric,
             default=[c for c in mapping["features"] if c in numeric] or numeric[:2],
-            key="upload_features",
+            key=f"upload_features_{upload_generation}",
         )
         text_cols = ["(yok)"] + [c for c in raw.columns if not pd.api.types.is_numeric_dtype(raw[c])]
-        name_col = st.selectbox("Şarkı adı", text_cols, key="upload_name_col")
-        artist_col = st.selectbox("Sanatçı", text_cols, key="upload_artist_col")
+        name_col = st.selectbox("Şarkı adı", text_cols, key=f"upload_name_col_{upload_generation}")
+        artist_col = st.selectbox("Sanatçı", text_cols, key=f"upload_artist_col_{upload_generation}")
         mapping["features"] = features
 
     if len(features) < 2:

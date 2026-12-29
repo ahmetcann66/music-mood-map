@@ -29,6 +29,19 @@ class StreamlitAppTests(unittest.TestCase):
         self.assertEqual(app.session_state["dataset_switcher"], "sarap")
         self.assertGreaterEqual(len(app.tabs), 7)
 
+    def test_csv_upload_controls_are_inside_the_upload_expander(self):
+        app = AppTest.from_file(self.app_path, default_timeout=30)
+        app.session_state["active_dataset"] = "muzik"
+        app.run()
+
+        upload_expander = next(expander for expander in app.expander if "Kendi CSV" in expander.label)
+        self.assertEqual(len(upload_expander.children), 2)
+
+        reset_button = next(button for button in app.button if button.key == "reset_upload")
+        reset_button.click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state["csv_upload_generation"], 1)
+
     def test_music_dataset_can_be_opened(self):
         app = AppTest.from_file(self.app_path, default_timeout=30).run()
         music_button = next(

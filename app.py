@@ -231,7 +231,6 @@ def clear_dataset_sensitive_state() -> None:
     for key in (
         "new_song_pca",
         "upload_map",
-        "csv_uploader",
         "pl_energy",
         "pl_valence",
         "pl_limit",
@@ -240,6 +239,7 @@ def clear_dataset_sensitive_state() -> None:
         "kmeans_lab_state",
     ):
         st.session_state.pop(key, None)
+    extras.reset_csv_upload_state()
     for key in list(st.session_state.keys()):
         if key.startswith(("mood_overrides_", "map_view_", "map3d_", "dbscan_eps_", "dbscan_min_")):
             st.session_state.pop(key, None)
