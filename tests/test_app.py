@@ -7,6 +7,13 @@ from streamlit.testing.v1 import AppTest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import data_utils as du
 import datasets
+from config import MAIN_TABS
+
+
+
+def open_tab(app, label):
+    app.session_state["main_tabs"] = label
+    app.run()
 
 
 class StreamlitAppTests(unittest.TestCase):
@@ -36,17 +43,26 @@ class StreamlitAppTests(unittest.TestCase):
         app.run()
 
         self.assertFalse(app.exception)
-        prediction_messages = " ".join(str(element.value) for element in app.success)
-        self.assertIn("Araç kümesi", prediction_messages)
-        self.assertNotIn("Ruh hâli", prediction_messages)
         self.assertTrue(
             any("Araç kümesi adlarını düzenle" in expander.label for expander in app.expander)
         )
         self.assertTrue(
             any({"Araç", "Ülke"}.issubset(set(frame.value.columns)) for frame in app.dataframe)
         )
+
+        open_tab(app, MAIN_TABS[2])
+        self.assertFalse(app.exception)
+        prediction_messages = " ".join(str(element.value) for element in app.success)
+        self.assertIn("Araç kümesi", prediction_messages)
+        self.assertNotIn("Ruh hâli", prediction_messages)
+
+        open_tab(app, MAIN_TABS[5])
+        self.assertFalse(app.exception)
         self.assertIn("playlist_otomobil_mpg", app.session_state)
         self.assertIn("playlist_otomobil_horsepower", app.session_state)
+        self.assertTrue(
+            any({"Araç", "Ülke"}.issubset(set(frame.value.columns)) for frame in app.dataframe)
+        )
 
     def test_csv_upload_controls_are_inside_the_upload_expander(self):
         app = AppTest.from_file(self.app_path, default_timeout=30)
@@ -80,6 +96,7 @@ class StreamlitAppTests(unittest.TestCase):
         app = AppTest.from_file(self.app_path, default_timeout=60)
         app.session_state["active_dataset"] = "muzik"
         app.run()
+        open_tab(app, MAIN_TABS[2])
 
         energy_range = du.load_real_dataset("muzik")["energy"]
         low_energy = next(slider for slider in app.slider if slider.label == "Enerji" and slider.key is None)
@@ -118,15 +135,75 @@ class StreamlitAppTests(unittest.TestCase):
                 app.run()
                 self.assertFalse(app.exception)
                 if spec.id != "muzik":
+                    open_tab(app, MAIN_TABS[2])
+                    self.assertFalse(app.exception)
                     prediction_messages = " ".join(str(element.value) for element in app.success)
                     self.assertIn(f"{spec.item_name} kümesi", prediction_messages)
                     self.assertNotIn("Ruh hâli", prediction_messages)
+
+                    open_tab(app, MAIN_TABS[5])
+                    self.assertFalse(app.exception)
                     self.assertTrue(
                         any(
                             {spec.item_name, spec.group_name}.issubset(set(frame.value.columns))
                             for frame in app.dataframe
                         )
                     )
+
+    def test_lazy_tabs_only_render_the_active_tab(self):
+        app = AppTest.from_file(self.app_path, default_timeout=30)
+        app.session_state["active_dataset"] = "muzik"
+        app.run()
+
+        self.assertFalse(app.exception)
+        self.assertNotIn("playlist_muzik_energy", app.session_state)
+        self.assertFalse(any(s.label == "Enerji" and s.key is None for s in app.slider))
+
+        open_tab(app, MAIN_TABS[5])
+        self.assertFalse(app.exception)
+        self.assertIn("playlist_muzik_energy", app.session_state)
+        self.assertFalse(any(s.label == "Enerji" and s.key is None for s in app.slider))
+
+    def test_improvement_tab_handles_dbscan_noise_without_crashing(self):
+        app = AppTest.from_file(self.app_path, default_timeout=60)
+        app.session_state["active_dataset"] = "muzik"
+        app.run()
+
+        algorithm_box = next(sb for sb in app.selectbox if sb.label == "Kümeleme algoritması")
+        algorithm_box.set_value("DBSCAN").run()
+        self.assertFalse(app.exception)
+
+        eps_slider = next(s for s in app.slider if s.label == "eps (ε)")
+        eps_slider.set_value(0.05).run()
+        self.assertFalse(app.exception)
+
+        open_tab(app, MAIN_TABS[3])
+        self.assertFalse(app.exception)
+
+    def test_cluster_name_reset_and_html_escaping(self):
+        app = AppTest.from_file(self.app_path, default_timeout=30)
+        app.session_state["active_dataset"] = "muzik"
+        app.run()
+
+        before_html = " ".join(str(m.value) for m in app.markdown if "record-grid" in str(m.value))
+        name_input = next(
+            t for t in app.text_input
+            if t.key and t.key.startswith("cluster_overrides_") and t.value and t.value in before_html
+        )
+        widget_key = name_input.key
+        override_key = widget_key.rsplit("_", 1)[0]
+        name_input.set_value("<b>Tuhaf</b>").run()
+        self.assertFalse(app.exception)
+
+        html_blocks = " ".join(str(m.value) for m in app.markdown if "record-grid" in str(m.value))
+        self.assertIn("&lt;b&gt;Tuhaf&lt;/b&gt;", html_blocks)
+        self.assertNotIn("<b>Tuhaf</b>", html_blocks)
+
+        reset_button = next(b for b in app.button if b.key and b.key.startswith("reset_cluster_overrides_"))
+        reset_button.click().run()
+        self.assertFalse(app.exception)
+        self.assertNotEqual(app.session_state[widget_key], "<b>Tuhaf</b>")
+        self.assertFalse(app.session_state.get(override_key, {}))
 
 
 if __name__ == "__main__":

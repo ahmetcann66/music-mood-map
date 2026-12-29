@@ -1,5 +1,6 @@
 """Ek özellikler: CSV yükleme, K-means Laboratuvarı, hedef arama, radar ve aykırı kayıtlar."""
 
+from html import escape
 from typing import Optional, Tuple
 import numpy as np
 import pandas as pd
@@ -15,6 +16,7 @@ from config import (
     PALETTE,
     RANDOM_STATE,
     THEME,
+    format_tr_number,
 )
 
 CSV_UPLOAD_GENERATION = "csv_upload_generation"
@@ -40,7 +42,7 @@ def upload_sidebar() -> Optional[dict]:
     """Kenar çubuğunda kullanıcı CSV'sini alır, doğrular ve sütun eşlemesini yönetir."""
     st.sidebar.divider()
     upload_generation = st.session_state.get(CSV_UPLOAD_GENERATION, 0)
-    with st.sidebar.expander("📂 Kendi CSV'ni yükle", expanded=False):
+    with st.sidebar.expander("Kendi CSV'ni yükle", icon=":material/upload_file:", expanded=False):
         uploader = st.file_uploader(
             "CSV dosyası",
             type=["csv"],
@@ -76,7 +78,7 @@ def upload_sidebar() -> Optional[dict]:
         mapping = {"key": key, "features": [c for c in numeric[:9]]}
         st.session_state["upload_map"] = mapping
 
-    with st.sidebar.expander("Sütun eşlemesi", expanded=True):
+    with st.sidebar.expander("Sütun eşlemesi", icon=":material/view_column:", expanded=True):
         features = st.multiselect(
             "Sayısal özellikler",
             options=numeric,
@@ -84,8 +86,8 @@ def upload_sidebar() -> Optional[dict]:
             key=f"upload_features_{upload_generation}",
         )
         text_cols = ["(yok)"] + [c for c in raw.columns if not pd.api.types.is_numeric_dtype(raw[c])]
-        name_col = st.selectbox("Şarkı adı", text_cols, key=f"upload_name_col_{upload_generation}")
-        artist_col = st.selectbox("Sanatçı", text_cols, key=f"upload_artist_col_{upload_generation}")
+        name_col = st.selectbox("Kayıt adı sütunu", text_cols, key=f"upload_name_col_{upload_generation}")
+        artist_col = st.selectbox("Grup / kategori sütunu", text_cols, key=f"upload_artist_col_{upload_generation}")
         mapping["features"] = features
 
     if len(features) < 2:
@@ -172,8 +174,8 @@ def render_kmeans_lab(df: pd.DataFrame, pca_coords: np.ndarray, variance_ratio: 
     else:
         points = pca_coords
 
-    st.markdown('<div class="section-title">K-means Laboratuvarı</div>', unsafe_allow_html=True)
-    st.caption("Başlat, ata, güncelle, tekrarla · K baştan belirlenir · numpy ile adım adım")
+    st.subheader("K-means Laboratuvarı", icon=":material/science:")
+    st.caption("Ata → merkezleri güncelle → tekrarla döngüsünü numpy ile adım adım çalıştırın.")
 
     c1, c2 = st.columns([1, 2.4])
     with c1:
@@ -195,20 +197,20 @@ def render_kmeans_lab(df: pd.DataFrame, pca_coords: np.ndarray, variance_ratio: 
 
     b1, b2, b3, b4 = st.columns(4)
     with b1:
-        if st.button("🎲 Yeni rastgele başlangıç", key="lab_reset", width="stretch"):
+        if st.button("Yeni rastgele başlangıç", icon=":material/casino:", key="lab_reset", width="stretch"):
             state["seed_counter"] += 1
             rng = np.random.default_rng(RANDOM_STATE + state["seed_counter"] * 7)
             state["centers"] = points[rng.choice(len(points), size=k, replace=False)].copy()
             state.update(trails=[], labels=None, inertia=None, history=[], round=0, converged=False, assigned=False)
     with b2:
-        if st.button("1) Noktaları ata", key="lab_assign", width="stretch"):
+        if st.button("1) Noktaları ata", icon=":material/near_me:", key="lab_assign", width="stretch"):
             if state["converged"]:
                 st.info("Merkezler değişmedi, algoritma durdu. Yeni başlangıç için rastgele başlatmayı deneyin.")
             else:
                 state["labels"], state["inertia"] = assign_points(points, state["centers"])
                 state["assigned"] = True
     with b3:
-        if st.button("2) Merkezleri güncelle", key="lab_update", width="stretch"):
+        if st.button("2) Merkezleri güncelle", icon=":material/center_focus_strong:", key="lab_update", width="stretch"):
             if not state["assigned"]:
                 st.warning("Önce **1) Noktaları ata** düğmesine basın.")
             elif state["converged"]:
@@ -225,7 +227,7 @@ def render_kmeans_lab(df: pd.DataFrame, pca_coords: np.ndarray, variance_ratio: 
                 if np.allclose(old, new):
                     state["converged"] = True
     with b4:
-        if st.button("▶ Otomatik çalıştır", key="lab_auto", type="primary", width="stretch"):
+        if st.button("Otomatik çalıştır", icon=":material/play_arrow:", key="lab_auto", type="primary", width="stretch"):
             for _ in range(30):
                 labels, _ = assign_points(points, state["centers"])
                 old = state["centers"].copy()
@@ -242,8 +244,8 @@ def render_kmeans_lab(df: pd.DataFrame, pca_coords: np.ndarray, variance_ratio: 
             state["assigned"] = False
 
     m1, m2 = st.columns(2)
-    m1.metric("Tur", state["round"])
-    m2.metric("Inertia", "—" if state["inertia"] is None else f"{state['inertia']:,.1f}")
+    m1.metric("Tur", state["round"], icon=":material/repeat:")
+    m2.metric("Inertia", "—" if state["inertia"] is None else format_tr_number(state["inertia"], 1), icon=":material/analytics:")
     if state["converged"]:
         st.success("Merkezler değişmedi, algoritma durdu.")
 
@@ -252,7 +254,7 @@ def render_kmeans_lab(df: pd.DataFrame, pca_coords: np.ndarray, variance_ratio: 
         st.plotly_chart(_lab_plot(points, state["labels"], state["centers"], state["trails"]),
                         width="stretch", key="lab_plot")
     with hcol:
-        st.markdown('<div class="section-title">İnertia azalması</div>', unsafe_allow_html=True)
+        st.markdown("**İnertia azalması**")
         if state["history"]:
             fig = go.Figure(go.Scatter(
                 x=list(range(1, len(state["history"]) + 1)), y=state["history"],
@@ -289,8 +291,8 @@ def render_playlist(
 
     labels_map = feature_labels or {}
     is_music = (feat1, feat2) == ("energy", "valence")
-    st.markdown(f'<div class="section-title">{target_title}</div>', unsafe_allow_html=True)
-    st.caption("Hedef değerlere en yakın kayıtlar")
+    st.subheader(str(target_title), icon=":material/my_location:")
+    st.caption("Hedef değer çiftine özellik uzayında en yakın kayıtları listeler ve haritada vurgular.")
 
     def slider_bounds(col: str):
         lo, hi = float(df[col].min()), float(df[col].max())
@@ -367,10 +369,11 @@ def render_playlist(
     st.dataframe(result, width="stretch", hide_index=True)
     csv_bytes = result.to_csv(index=False).encode("utf-8-sig")
     st.download_button(
-        "⬇️ CSV indir",
+        "CSV indir",
         data=csv_bytes,
         file_name="ruh_hali_calma_listesi.csv" if is_music else f"{dataset_id}_hedef_kayitlar.csv",
         mime="text/csv",
+        icon=":material/download:",
         key=f"playlist_download_{dataset_id}",
     )
 
@@ -388,7 +391,7 @@ def render_radar(
     feature_labels: Optional[dict] = None,
 ):
     """Harita sekmesi altı: kümelerin normalize ortalama özellik profilini radarla gösterir."""
-    st.markdown('<div class="section-title">Küme profili</div>', unsafe_allow_html=True)
+    st.subheader("Küme profili", icon=":material/radar:")
     st.caption("Özellik ortalamaları 0–1’e normalize edilir · gürültü hariç")
     profile = cached_profile(df, tuple(int(c) for c in labels), tuple(features))
     if profile.empty:
@@ -407,8 +410,10 @@ def render_radar(
         width="stretch", key="radar_chart",
     )
     chips = "".join(
-        f'<span class="chip" style="border-color:{plots.cluster_color(int(c))}88">'
-        f'{cluster_names.get(int(c), f"Küme {c}")}</span>'
+        f'<span class="chip" style="border-color:{plots.cluster_color(int(c))}66">'
+        f'<span style="display:inline-block;width:8px;height:8px;border-radius:50%;'
+        f'background:{plots.cluster_color(int(c))};margin-right:6px"></span>'
+        f'{escape(str(cluster_names.get(int(c), f"Küme {c}")))}</span>'
         for c in profile["küme"].astype(int).tolist()
     )
     st.markdown(chips, unsafe_allow_html=True)
@@ -416,12 +421,12 @@ def render_radar(
 
 def render_silhouette_card(X: np.ndarray, labels: np.ndarray, algorithm: str) -> None:
     """Harita sekmesinde seçili algoritmanın silhouette skorunu metrik kartı olarak gösterir."""
-    score, note = cl.compute_silhouette(X, labels)
+    score, note = cl.cached_silhouette(X, labels)
     if score is None:
-        st.metric("Silhouette skoru", "—")
+        st.metric("Silhouette", "—", icon=":material/analytics:")
         st.caption(note)
         return
-    st.metric("Silhouette", f"{score:.3f}")
+    st.metric("Silhouette", f"{score:.3f}", icon=":material/analytics:")
     if score >= 0.5:
         comment = "İyi ayrışmış"
     elif score >= 0.25:
@@ -441,9 +446,14 @@ def cached_best_k(X: np.ndarray, algorithm: str) -> dict:
 def render_best_k_finder(X: np.ndarray, algorithm: str):
     """K-means, Hierarchical ve GMM için K = 2..10 silhouette taraması yapar."""
     if algorithm == "DBSCAN":
-        st.caption("DBSCAN K kullanmaz; bu analiz yalnızca K-means, Hierarchical ve GMM için geçerlidir.")
+        st.info("DBSCAN küme sayısını (K) baştan almaz; en iyi K taraması K-means, Hierarchical ve GMM içindir.")
         return
-    if st.button("📈 En iyi K’yı bul", key="best_k_btn"):
+    toggle_key = f"best_k_open_{algorithm}"
+    bcol, _ = st.columns([1, 2])
+    with bcol:
+        if st.button("En iyi K'yı bul (2–10)", key="best_k_btn", icon=":material/query_stats:", width="stretch"):
+            st.session_state[toggle_key] = not st.session_state.get(toggle_key, False)
+    if st.session_state.get(toggle_key):
         with st.spinner("K = 2..10 taranıyor..."):
             scores = cached_best_k(X, algorithm)
         valid = {k: v for k, v in scores.items() if v is not None}
@@ -467,7 +477,7 @@ def render_outliers(
     group_name="Grup",
 ):
     """Harita sekmesi altı: DBSCAN gürültülerini veya merkeze en uzak kayıtları gösterir."""
-    st.markdown('<div class="section-title">Sıra dışı kayıtlar</div>', unsafe_allow_html=True)
+    st.subheader("Sıra dışı kayıtlar", icon=":material/warning:")
     table, note = cl.outlier_tracks(
         df, X_scaled, labels, centers, algorithm, n=10, item_name=item_name, group_name=group_name
     )
@@ -491,7 +501,7 @@ def render_outliers(
             cluster_names=cluster_names,
             outlier_idx=highlighted,
             variance_ratio=None,
-            height=420,
+            height=400,
             item_name=item_name,
             group_name=group_name,
         ), width="stretch", key="outliers_map",

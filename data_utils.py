@@ -92,6 +92,7 @@ def numeric_feature_options(df: pd.DataFrame) -> list:
     return [col for col in df.columns if pd.api.types.is_numeric_dtype(df[col]) and df[col].nunique() > 1]
 
 
+@st.cache_data(show_spinner=False)
 def clean_data(df: pd.DataFrame, features: list) -> Tuple[pd.DataFrame, int, int]:
     """Eksik değerleri ve yinelenen şarkıları atar; sayısal dönüşüm yapar."""
     work = df.copy()

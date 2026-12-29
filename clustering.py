@@ -7,6 +7,7 @@ from sklearn.cluster import AgglomerativeClustering, DBSCAN, KMeans
 from sklearn.mixture import GaussianMixture
 from sklearn.metrics import silhouette_score
 from sklearn.neighbors import NearestNeighbors
+import streamlit as st
 
 from config import MAX_HIERARCHICAL_ROWS, MAX_SILHOUETTE_ROWS, RANDOM_STATE
 
@@ -169,6 +170,12 @@ def compute_silhouette(X: np.ndarray, labels: np.ndarray, max_rows: int = MAX_SI
     except ValueError as exc:
         return None, f"Silhouette hesaplanamadı: {exc}"
     return score, ""
+
+
+@st.cache_data(show_spinner=False)
+def cached_silhouette(X: np.ndarray, labels: np.ndarray, max_rows: int = MAX_SILHOUETTE_ROWS) -> Tuple[Optional[float], str]:
+    """Silhouette skorunu veri ve etiket imzasına göre önbellekler (tekrar hesaplamayı önler)."""
+    return compute_silhouette(X, labels, max_rows=max_rows)
 
 
 def silhouette_for_k(X: np.ndarray, algorithm: str, k: int) -> Optional[float]:

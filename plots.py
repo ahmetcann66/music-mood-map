@@ -1,5 +1,6 @@
 """Tüm Plotly ve matplotlib grafikleri ile koyu tema yardımcıları."""
 
+from html import escape
 from typing import Optional
 import matplotlib.pyplot as plt
 import numpy as np
@@ -8,7 +9,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from scipy.cluster.hierarchy import dendrogram, linkage as scipy_linkage
 
-from config import ALGORITHM_DESCRIPTIONS, FEATURE_LABELS, NOISE_COLOR, PALETTE, THEME
+from config import ALGORITHM_DESCRIPTIONS, FEATURE_LABELS, FONT_FAMILY, NOISE_COLOR, PALETTE, THEME
 
 
 def theme_fig(fig: go.Figure, height: int = 460, showlegend: bool = True) -> go.Figure:
@@ -17,20 +18,23 @@ def theme_fig(fig: go.Figure, height: int = 460, showlegend: bool = True) -> go.
         height=height,
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor=THEME["plot_bg"],
-        font=dict(color=THEME["text"], family="Inter, system-ui, -apple-system, sans-serif", size=12),
+        font=dict(color=THEME["text"], family=FONT_FAMILY, size=12),
         showlegend=showlegend,
-        margin=dict(l=55, r=30, t=45, b=55),
-        hoverlabel=dict(bgcolor="#16233B", bordercolor="#33507A", font=dict(color="#F1F6FF", size=12)),
-        legend=dict(bgcolor="rgba(17,28,49,0.85)", bordercolor=THEME["border"], borderwidth=1,
-                    font=dict(size=11), orientation="v", yanchor="top", y=1.0, xanchor="left", x=1.01),
+        margin=dict(l=58, r=32, t=58, b=56),
+        hoverlabel=dict(bgcolor="#111C31", bordercolor="#38BDF866",
+                        font=dict(color="#F8FAFC", size=12, family=FONT_FAMILY)),
+        legend=dict(bgcolor="rgba(15,23,42,0.86)", bordercolor="rgba(51,65,85,0.65)", borderwidth=1,
+                    font=dict(size=11, color="#CBD5E1"), yanchor="top", y=1.0, xanchor="left", x=1.01),
     )
     fig.update_xaxes(
-        gridcolor=THEME["grid"], zerolinecolor="#263B5C", linecolor=THEME["border"],
-        ticks="outside", tickcolor=THEME["border"], title_font=dict(color=THEME["muted"], size=11),
+        gridcolor=THEME["grid"], zerolinecolor="rgba(148,163,184,0.18)", linecolor="rgba(51,65,85,0.65)",
+        ticks="outside", tickcolor="rgba(51,65,85,0.65)", tickfont=dict(color="#94A3B8", size=11),
+        title_font=dict(color="#94A3B8", size=11),
     )
     fig.update_yaxes(
-        gridcolor=THEME["grid"], zerolinecolor="#263B5C", linecolor=THEME["border"],
-        ticks="outside", tickcolor=THEME["border"], title_font=dict(color=THEME["muted"], size=11),
+        gridcolor=THEME["grid"], zerolinecolor="rgba(148,163,184,0.18)", linecolor="rgba(51,65,85,0.65)",
+        ticks="outside", tickcolor="rgba(51,65,85,0.65)", tickfont=dict(color="#94A3B8", size=11),
+        title_font=dict(color="#94A3B8", size=11),
     )
     return fig
 
@@ -55,13 +59,16 @@ def _hover_text(
         label = int(labels[i]) if labels is not None and labels[i] is not None else -1
         cluster_name = cluster_names.get(label, "Atanmadı") if cluster_names else f"Küme {label}"
         parts = [
-            f"<b>{df['track_name'].iloc[i]}</b>",
-            f"{group_name}: {df['artists'].iloc[i]}",
-            f"Küme: {label if label >= 0 else 'Gürültü'} — {cluster_name}",
+            f"<b>{escape(str(df['track_name'].iloc[i]))}</b>",
+            f"{escape(str(group_name))}: {escape(str(df['artists'].iloc[i]))}",
+            f"Küme: {label if label >= 0 else 'Gürültü'} — {escape(str(cluster_name))}",
         ]
         if probabilities is not None:
             top = np.argsort(probabilities[i])[::-1][:3]
-            bits = [f"{cluster_names.get(int(c), f'Küme {c}')}: %{probabilities[i, c] * 100:.0f}" for c in top]
+            bits = [
+                f"{escape(str(cluster_names.get(int(c), f'Küme {c}')))}: %{probabilities[i, c] * 100:.0f}"
+                for c in top
+            ]
             parts.append("Aidiyet: " + ", ".join(bits))
         texts.append("<br>".join(parts))
     return texts
@@ -141,15 +148,15 @@ def scatter_map(
             x=pca_coords[idx, 0], y=pca_coords[idx, 1], mode="markers",
             marker=dict(size=11, color="#FBBF24", line=dict(color="#FFFFFF", width=1.5)),
             text=[hover[i] for i in idx], hovertemplate="%{text}<extra></extra>",
-            name="Çalma listesi",
+            name="Vurgulanan kayıtlar",
         ))
 
     if target_xy is not None:
         target_name = target_label or f"Hedef {item_name.lower()}"
         fig.add_trace(go.Scatter(
             x=[target_xy[0]], y=[target_xy[1]], mode="markers",
-            marker=dict(symbol="star", size=24, color="#FDE047", line=dict(color="#0B1120", width=1.5)),
-            name=target_name, hovertemplate=f"{target_name}<extra></extra>",
+            marker=dict(symbol="star", size=24, color="#FDE047", line=dict(color="#070B14", width=1.5)),
+            name=target_name, hovertemplate=f"{escape(str(target_name))}<extra></extra>",
         ))
 
     x_title = "PCA 1"
@@ -158,11 +165,12 @@ def scatter_map(
         x_title += f"  (%{variance_ratio * 100:.1f} toplam varyans)"
     fig.update_layout(
         title=dict(
-            text=f"<b>{algorithm}</b> · PCA {item_name.lower()} haritası",
-            font=dict(size=15, color="#E6EDF7"),
+            text=f"<b>{escape(str(algorithm))}</b> · PCA {escape(str(item_name).lower())} haritası",
+            font=dict(size=15, color="#F8FAFC"),
             x=0.01,
         ),
         xaxis_title=x_title, yaxis_title=y_title,
+        legend=dict(orientation="v", yanchor="top", y=1.0, xanchor="left", x=1.01),
     )
     return theme_fig(fig, height=height)
 
@@ -184,16 +192,18 @@ def scatter_3d_map(
     labels_map = feature_labels or {}
     names = cluster_names or {}
 
+    lx = escape(str(labels_map.get(x_col, x_col)))
+    ly = escape(str(labels_map.get(y_col, y_col)))
+    lz = escape(str(labels_map.get(z_col, z_col)))
+    safe_text = df["track_name"].astype(str).map(escape) + "<br>" + df["artists"].astype(str).map(escape)
     if labels_arr is None:
         fig.add_trace(go.Scatter3d(
             x=df[x_col], y=df[y_col], z=df[z_col],
             mode="markers",
             marker=dict(size=3.5, color=NOISE_COLOR, opacity=0.72),
-            text=df["track_name"].astype(str) + "<br>" + df["artists"].astype(str),
+            text=safe_text,
             hovertemplate="%{text}<br>"
-                           f"{labels_map.get(x_col, x_col)}: %{{x}}<br>"
-                           f"{labels_map.get(y_col, y_col)}: %{{y}}<br>"
-                           f"{labels_map.get(z_col, z_col)}: %{{z}}<extra></extra>",
+                           f"{lx}: %{{x}}<br>{ly}: %{{y}}<br>{lz}: %{{z}}<extra></extra>",
         ))
     else:
         for label in sorted(set(int(c) for c in labels_arr)):
@@ -210,36 +220,37 @@ def scatter_3d_map(
                     opacity=0.78 if label >= 0 else 0.42,
                 ),
                 name=segment_name,
-                text=df.loc[mask, "track_name"].astype(str) + "<br>" + df.loc[mask, "artists"].astype(str),
+                text=safe_text.to_numpy()[mask],
                 hovertemplate="%{text}<br>"
-                               f"{labels_map.get(x_col, x_col)}: %{{x}}<br>"
-                               f"{labels_map.get(y_col, y_col)}: %{{y}}<br>"
-                               f"{labels_map.get(z_col, z_col)}: %{{z}}<br>"
-                               f"Segment: {segment_name}<extra></extra>",
+                               f"{lx}: %{{x}}<br>{ly}: %{{y}}<br>{lz}: %{{z}}<br>"
+                               f"Segment: {escape(str(segment_name))}<extra></extra>",
             ))
 
     fig.update_layout(
         title=dict(
-            text=f"<b>3B veri evreni</b> · {item_name}",
-            font=dict(size=15, color="#E6EDF7"),
+            text=f"<b>3B veri evreni</b> · {escape(str(item_name))}",
+            font=dict(size=15, color="#F8FAFC"),
             x=0.01,
         ),
         scene=dict(
             bgcolor="rgba(0,0,0,0)",
-            xaxis=dict(title=labels_map.get(x_col, x_col), gridcolor=THEME["grid"]),
-            yaxis=dict(title=labels_map.get(y_col, y_col), gridcolor=THEME["grid"]),
-            zaxis=dict(title=labels_map.get(z_col, z_col), gridcolor=THEME["grid"]),
+            xaxis=dict(title=labels_map.get(x_col, x_col), gridcolor="rgba(148,163,184,0.14)",
+                       backgroundcolor="rgba(15,23,42,0.35)", color="#CBD5E1"),
+            yaxis=dict(title=labels_map.get(y_col, y_col), gridcolor="rgba(148,163,184,0.14)",
+                       backgroundcolor="rgba(15,23,42,0.35)", color="#CBD5E1"),
+            zaxis=dict(title=labels_map.get(z_col, z_col), gridcolor="rgba(148,163,184,0.14)",
+                       backgroundcolor="rgba(15,23,42,0.35)", color="#CBD5E1"),
         ),
         height=height,
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor=THEME["plot_bg"],
-        font=dict(color=THEME["text"], family="Inter, system-ui, -apple-system, sans-serif", size=12),
+        font=dict(color=THEME["text"], family=FONT_FAMILY, size=12),
         legend=dict(
-            bgcolor="rgba(17,28,49,0.85)",
-            bordercolor=THEME["border"],
+            bgcolor="rgba(15,23,42,0.88)",
+            bordercolor="rgba(51,65,85,0.65)",
             borderwidth=1,
         ),
-        margin=dict(l=20, r=20, t=55, b=20),
+        margin=dict(l=20, r=20, t=58, b=20),
     )
     return fig
 
@@ -316,7 +327,7 @@ def comparison_grid(
     fig.update_annotations(font=dict(size=12, color="#E6EDF7"), xanchor="left", xshift=10, yshift=-6)
     fig.update_layout(title=dict(text="<b>Dört kümeleme algoritması · aynı veri, aynı PCA izdüşümü</b>",
                                  font=dict(size=15), x=0.01))
-    return theme_fig(fig, height=780, showlegend=False)
+    return theme_fig(fig, height=700, showlegend=False)
 
 
 def confusion_heatmap(cm: np.ndarray, class_labels: list) -> go.Figure:
@@ -392,7 +403,7 @@ def radar_plot(
                 name=cluster_names.get(c, f"Küme {c}"),
                 line=dict(color=cluster_color(c), width=2.2),
                 fillcolor=_hex_alpha(cluster_color(c), 0.14),
-                hovertemplate="%{theta}: %{r:.2f}<extra>" + cluster_names.get(c, f"Küme {c}") + "</extra>",
+                hovertemplate="%{theta}: %{r:.2f}<extra>" + escape(str(cluster_names.get(c, f"Küme {c}"))) + "</extra>",
             ))
         fig.update_layout(title=dict(text="<b>Küme profili radar grafiği</b> · hepsi üst üste", font=dict(size=13), x=0.01))
         fig.update_polars(
@@ -478,20 +489,20 @@ def dendrogram_figure(X_subset: np.ndarray, labels_subset: pd.Series, n_clusters
     """En fazla 100 kayıtlık örnek için koyu temalı dendrogram çizer."""
     Z = scipy_linkage(X_subset, method=linkage_method)
     cut = Z[-(n_clusters - 1), 2] if n_clusters > 1 and len(Z) >= n_clusters - 1 else None
-    fig, ax = plt.subplots(figsize=(13, 4.6), facecolor="#111C31")
-    ax.set_facecolor("#111C31")
+    fig, ax = plt.subplots(figsize=(13, 4.2), facecolor="#0F172A")
+    ax.set_facecolor("#0F172A")
     dendrogram(
         Z, labels=[str(v)[:22] for v in labels_subset.tolist()],
-        color_threshold=cut, above_threshold_color="#5B7298",
+        color_threshold=cut, above_threshold_color="#7C8DA6",
         leaf_font_size=7, ax=ax,
     )
     if cut is not None:
         ax.axhline(cut, color="#38BDF8", linestyle="--", linewidth=1.4, label=f"{n_clusters} küme kesimi")
-        ax.legend(loc="upper right", facecolor="#16233B", edgecolor="#233553", labelcolor="#E6EDF7", fontsize=8)
-    ax.tick_params(colors="#93A4BF")
+        ax.legend(loc="upper right", facecolor="#162036", edgecolor="#334155", labelcolor="#F1F5F9", fontsize=8)
+    ax.tick_params(colors="#94A3B8")
     for spine in ax.spines.values():
-        spine.set_color("#233553")
-    ax.set_title("Hierarchical Clustering · Dendrogram (örnek)", color="#E6EDF7", fontsize=11)
-    plt.xticks(rotation=60, ha="right", color="#93A4BF")
+        spine.set_color("#334155")
+    ax.set_title("Hierarchical Clustering · Dendrogram (örnek)", color="#F1F5F9", fontsize=11)
+    plt.xticks(rotation=60, ha="right", color="#94A3B8")
     fig.tight_layout()
     return fig

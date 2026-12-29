@@ -13,7 +13,7 @@ yeni veriye sızması önlenir.
 Her aktif veri alanında gerçek sütunlardan türeyen değer kartları, 2B PCA
 haritası ve kullanıcı tarafından seçilen 3 eksenli 3B Plotly evreni bulunur.
 
-`Müzik Ruh Hâli` yerel `tracks.csv`/`tracks_demo.csv` verisini kullanabilir.
+`Müzik` veri alanı hazır Spotify örneğini kullanır; Müzik alanındayken kenar çubuğundan kendi CSV dosyanızı da yükleyebilirsiniz.
 
 Veri setlerinin gerçek CSV örnekleri yerel `data/real/`
 klasöründe paketlenmiştir:
@@ -79,17 +79,24 @@ Tarayıcıda açılan adres (varsayılan: `http://localhost:8501`) üzerinden ku
 - Veri kaynağı önceliği: **yüklenen dosya > `data/tracks.csv` > `data/tracks_sample.csv` > demo verisi**.
 - 5000 satırdan büyük verilerde hız için rastgele 5000 satır (`random_state=42`) örneklenir; Hierarchical kümeleme en fazla 2000 satır üzerinde çalışır ve bu durum ekranda belirtilir.
 
-## Sekmeler
+## Sekmeler ve Arayüz
+
+Uygulama modern koyu SaaS tasarımı kullanır (`Inter` fontu, Material Symbols ikonları, cyan-mor vurgular).
+`Inter` fontu `static/fonts/` altından yerel olarak (`server.enableStaticServing = true` ve `theme.fontFaces` ile) yüklenir; harici Google Fonts isteği yoktur.
+Sekmeler **tembel yüklenir**: yalnızca açık sekmenin analizleri ve grafikleri hesaplanıp çizilir;
+sekme değiştirildiğinde kapalı sekmelerin modelleri veya grafikleri arka planda üretilmez.
+Kümeleme sonuçları, silhouette skorları, sınıflandırıcı modeller (karar ağacı derinliği değişse de RF/SVM/NB
+yeniden eğitilmez), karar ağacı/dendrogram görselleri ve iyileştirme eğrileri önbelleklenir.
 
 | Sekme | İçerik |
 |---|---|
-| **Harita** | PCA 2B ruh hâli haritası, K-means / Hierarchical / DBSCAN / GMM seçimi, şarkı aidiyet yüzdeleri, benzer şarkılar, düzenlenebilir küme adları, küme profili radar grafiği, silhouette skoru ve "en iyi K", sıra dışı şarkılar |
-| **Algoritma Karşılaştırma** | Dört algoritma 2×2 yan yana, karşılaştırma tablosu (silhouette dahil), 100 şarkılık dendrogram |
-| **Sınıflandırma** | Decision Tree, Random Forest, SVM, Naive Bayes; Accuracy / Precision / Recall / F1, confusion matrix, özellik önemi, karar ağacı ve yeni şarkı tahmini (haritada yıldız) |
-| **İyileştirme** | GridSearchCV (cv=5) "önce / sonra", özellik seçimi, PCA bileşen sayısı, overfitting–underfitting eğrisi |
+| **Harita** | PCA 2B haritası (2B / 3B evren), K-means / Hierarchical / DBSCAN / GMM seçimi, aidiyet yüzdeleri, benzer kayıtlar, düzenlenebilir küme adları, küme profili radar grafiği, silhouette skoru ve kalıcı "en iyi K" taraması, sıra dışı kayıtlar, isteğe bağlı alan karşılaştırma grafiği |
+| **Karşılaştırma** | Dört algoritma 2×2 yan yana, karşılaştırma tablosu (tek seferde hesaplanan silhouette dahil), 100 kayıtlık dendrogram |
+| **Sınıflandırma** | Decision Tree, Random Forest, SVM, Naive Bayes; Accuracy / Precision / Recall / F1, confusion matrix, özellik önemi, karar ağacı ve yeni kayıt tahmini (haritada yıldız) |
+| **İyileştirme** | GridSearchCV (uyarlanabilir `cv`: `min(5, en küçük sınıf örneği)`; 2'den az örnekte CV'siz) kalıcı "önce / sonra" sonucu, gürültüden arındırılmış özellik seçimi, eğitim verisine fit edilen PCA bileşen eğrisi, overfitting–underfitting eğrisi |
 | **K-means Laboratuvarı** | sklearn kullanmadan numpy ile adım adım K-means: "Noktaları ata", "Merkezleri güncelle", "Otomatik çalıştır", inertia grafiği ve merkez izleri |
-| **Çalma Listesi** | Enerji ve valence hedefine göre en yakın şarkılar, haritada vurgu ve UTF-8 BOM CSV indirme |
-| **Hakkında** | Proje özeti, algoritmalar ve ders konularıyla eşleşme tablosu |
+| **Hedef Arama** | Alanın hedef özellik çiftine (Müzik'te enerji ve valence, Otomobil'de mpg ve beygir gücü vb.) en yakın kayıtlar, haritada vurgu ve UTF-8 BOM CSV indirme |
+| **Hakkında** | Veri kaynağı ve lisans şeffaflığı, proje özeti, algoritmalar ve ders konularıyla eşleşme tablosu |
 
 ## Yayınlama (Streamlit Community Cloud)
 

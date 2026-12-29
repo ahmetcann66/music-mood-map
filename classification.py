@@ -79,15 +79,28 @@ def train_models(X_train: np.ndarray, y_train: np.ndarray, tree_depth: Optional[
     return _fit_models(X_train, y_train, tree_depth)
 
 
-def _fit_models(X_train: np.ndarray, y_train: np.ndarray, tree_depth: Optional[int]) -> dict:
+def train_tree(X_train: np.ndarray, y_train: np.ndarray, tree_depth: Optional[int] = None) -> DecisionTreeClassifier:
+    """Yalnızca karar ağacını eğitir (derinlik değişiminde diğer modeller korunur)."""
+    model = DecisionTreeClassifier(max_depth=tree_depth, random_state=RANDOM_STATE)
+    model.fit(X_train, y_train)
+    return model
+
+
+def train_other_models(X_train: np.ndarray, y_train: np.ndarray) -> dict:
+    """Karar ağacı dışındaki üç modeli (RF, SVM, Naive Bayes) eğitir."""
     models = {
-        "Decision Tree": DecisionTreeClassifier(max_depth=tree_depth, random_state=RANDOM_STATE),
         "Random Forest": RandomForestClassifier(n_estimators=150, random_state=RANDOM_STATE, n_jobs=1),
         "SVM": SVC(kernel="rbf", random_state=RANDOM_STATE, cache_size=500),
         "Naive Bayes": GaussianNB(),
     }
     for model in models.values():
         model.fit(X_train, y_train)
+    return models
+
+
+def _fit_models(X_train: np.ndarray, y_train: np.ndarray, tree_depth: Optional[int]) -> dict:
+    models = {"Decision Tree": train_tree(X_train, y_train, tree_depth)}
+    models.update(train_other_models(X_train, y_train))
     return models
 
 
@@ -131,21 +144,37 @@ def feature_importances(model, features: list) -> pd.DataFrame:
 
 
 def run_grid_search(X_train: np.ndarray, y_train: np.ndarray, X_test: np.ndarray, y_test: np.ndarray) -> dict:
-    """Random Forest için 5 katlı çapraz doğrulamalı GridSearchCV çalıştırır."""
-    base = RandomForestClassifier(n_estimators=100, random_state=RANDOM_STATE, n_jobs=1)
-    cv_before = float(cross_val_score(base, X_train, y_train, cv=5, n_jobs=1).mean())
-    base.fit(X_train, y_train)
-    test_before = float(accuracy_score(y_test, base.predict(X_test)))
+    """Random Forest için güvenli kat sayılı GridSearchCV çalıştırır (en az 2, en çok 5 kat)."""
+    import warnings
 
-    grid = GridSearchCV(
-        RandomForestClassifier(random_state=RANDOM_STATE, n_jobs=1),
-        {"n_estimators": [50, 100, 200], "max_depth": [3, 5, 10, None]},
-        cv=5,
-        scoring="accuracy",
-        n_jobs=1,
-    )
-    grid.fit(X_train, y_train)
-    best = grid.best_estimator_
+    y_train = np.asarray(y_train)
+    classes, counts = np.unique(y_train, return_counts=True)
+    min_count = int(counts.min()) if len(counts) else 0
+    cv_splits = min(5, min_count) if len(classes) >= 2 and min_count >= 2 else None
+
+    base = RandomForestClassifier(n_estimators=100, random_state=RANDOM_STATE, n_jobs=1)
+    base.fit(X_train, y_train)
+    test_before = float(accuracy_score(y_test, base.predict(X_test))) if len(y_test) else 0.0
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        cv_before = (
+            float(cross_val_score(base, X_train, y_train, cv=cv_splits, n_jobs=1).mean())
+            if cv_splits is not None else test_before
+        )
+        grid = GridSearchCV(
+            RandomForestClassifier(random_state=RANDOM_STATE, n_jobs=1),
+            {"n_estimators": [50, 100, 200], "max_depth": [3, 5, 10, None]},
+            cv=cv_splits if cv_splits is not None else 2,
+            scoring="accuracy",
+            n_jobs=1,
+        )
+        if cv_splits is not None:
+            grid.fit(X_train, y_train)
+            best = grid.best_estimator_
+        else:
+            base.fit(X_train, y_train)
+            best = base
     return {
         "before": {
             "params": "n_estimators=100, max_depth=None",
@@ -153,9 +182,12 @@ def run_grid_search(X_train: np.ndarray, y_train: np.ndarray, X_test: np.ndarray
             "test": test_before,
         },
         "after": {
-            "params": ", ".join(f"{k}={v}" for k, v in grid.best_params_.items()),
-            "cv": float(grid.best_score_),
-            "test": float(accuracy_score(y_test, best.predict(X_test))),
+            "params": (
+                ", ".join(f"{k}={v}" for k, v in grid.best_params_.items())
+                if cv_splits is not None else "n_estimators=100, max_depth=None"
+            ),
+            "cv": float(grid.best_score_) if cv_splits is not None else test_before,
+            "test": float(accuracy_score(y_test, best.predict(X_test))) if len(y_test) else test_before,
         },
         "best_model": best,
     }
@@ -177,20 +209,37 @@ def overfitting_curve(
     return pd.DataFrame(rows)
 
 
+def _safe_stratify(y: np.ndarray, test_size: float) -> Optional[np.ndarray]:
+    """Her sınıf bölünmeye yetecek örneğe sahipse stratify dizisini, değilse None döndürür."""
+    y = np.asarray(y)
+    if len(y) == 0:
+        return None
+    classes, counts = np.unique(y, return_counts=True)
+    test_count = int(np.ceil(len(y) * test_size))
+    if len(classes) >= 2 and counts.min() >= 2 and test_count >= len(classes) and (len(y) - test_count) >= len(classes):
+        return y
+    return None
+
+
 def pca_components_curve(X: np.ndarray, y: np.ndarray, test_size: float = 0.2) -> pd.DataFrame:
     """PCA bileşen sayısına göre sınıflandırma doğruluğunu hesaplar."""
+    y = np.asarray(y)
     idx_train, idx_test = train_test_split(
-        np.arange(len(y)), test_size=test_size, random_state=RANDOM_STATE, stratify=y
+        np.arange(len(y)), test_size=test_size, random_state=RANDOM_STATE,
+        stratify=_safe_stratify(y, test_size),
     )
     rows = []
-    for n_comp in range(1, X.shape[1] + 1):
+    max_comp = max(1, min(X.shape[1], len(idx_train)))
+    for n_comp in range(1, max_comp + 1):
+        # PCA yalnızca eğitim bölümüne fit edilir (test verisi sızıntısı önlenir).
         pca = PCA(n_components=n_comp, random_state=RANDOM_STATE)
-        Xt = pca.fit_transform(X)
+        Xt_train = pca.fit_transform(X[idx_train])
+        Xt_test = pca.transform(X[idx_test])
         model = RandomForestClassifier(n_estimators=50, random_state=RANDOM_STATE, n_jobs=1)
-        model.fit(Xt[idx_train], y[idx_train])
+        model.fit(Xt_train, y[idx_train])
         rows.append({
             "bileşen": n_comp,
-            "doğruluk": float(accuracy_score(y[idx_test], model.predict(Xt[idx_test]))),
+            "doğruluk": float(accuracy_score(y[idx_test], model.predict(Xt_test))),
             "açıklanan_varyans": float(pca.explained_variance_ratio_.sum()),
         })
     return pd.DataFrame(rows)
@@ -198,8 +247,10 @@ def pca_components_curve(X: np.ndarray, y: np.ndarray, test_size: float = 0.2) -
 
 def feature_selection_curve(X: np.ndarray, y: np.ndarray, features: list, test_size: float = 0.2) -> pd.DataFrame:
     """RF önem sırasına göre ilk N özellikle eğitilen modelin doğruluğunu hesaplar."""
+    y = np.asarray(y)
     idx_train, idx_test = train_test_split(
-        np.arange(len(y)), test_size=test_size, random_state=RANDOM_STATE, stratify=y
+        np.arange(len(y)), test_size=test_size, random_state=RANDOM_STATE,
+        stratify=_safe_stratify(y, test_size),
     )
     rank_model = RandomForestClassifier(n_estimators=50, random_state=RANDOM_STATE, n_jobs=1)
     rank_model.fit(X[idx_train], y[idx_train])
@@ -225,8 +276,8 @@ def decision_tree_figure(model, features: list, class_names: list, visual_depth:
     """Karar ağacını okunabilir derinlikte matplotlib figürü olarak çizer."""
     labels = [f"K{c}" if not isinstance(c, str) else c for c in class_names]
     short_features = [str(f)[:14] for f in features]
-    fig, ax = plt.subplots(figsize=(14, 7), facecolor="#111C31")
-    ax.set_facecolor("#111C31")
+    fig, ax = plt.subplots(figsize=(14, 7), facecolor="#0F172A")
+    ax.set_facecolor("#0F172A")
     plot_tree(
         model,
         feature_names=short_features,
@@ -237,7 +288,7 @@ def decision_tree_figure(model, features: list, class_names: list, visual_depth:
         max_depth=visual_depth,
         ax=ax,
     )
-    ax.set_title(f"Karar Ağacı (görsel: ilk {visual_depth} derinlik)", color="#E6EDF7", fontsize=11, pad=10)
+    ax.set_title(f"Karar Ağacı (görsel: ilk {visual_depth} derinlik)", color="#F1F5F9", fontsize=12, pad=12)
     fig.tight_layout()
     return fig
 

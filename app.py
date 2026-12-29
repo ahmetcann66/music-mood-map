@@ -1,5 +1,9 @@
 """VeriAtlas · Streamlit giriş noktası ve sekmeler."""
 
+from html import escape
+import io
+
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -18,30 +22,79 @@ from config import (
     APP_CSS,
     CLASSIFIER_NAMES,
     COVARIANCE_OPTIONS,
-    FEATURE_COLUMNS,
     FEATURE_LABELS,
+    FONT_FAMILY,
     LINKAGE_OPTIONS,
+    MAIN_TABS,
     MAX_DENDROGRAM_ROWS,
     MAX_HIERARCHICAL_ROWS,
     MAX_MAIN_ROWS,
     RANDOM_STATE,
     THEME,
+    format_stat_value,
+    format_tr_number,
 )
 
 st.set_page_config(
     page_title="VeriAtlas · Veri Keşif Platformu",
     page_icon="🧭",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
 st.markdown(APP_CSS, unsafe_allow_html=True)
 
+
+# ---------------------------------------------------------------------------
+# Önbellekli hesaplama katmanı (pahalı işler yalnızca girdi imzası değişince çalışır)
+# ---------------------------------------------------------------------------
 
 @st.cache_data(show_spinner=False)
 def cached_clustering(X: np.ndarray, algorithm: str, params: tuple, max_hier_rows: int) -> dict:
     """Algoritma sonucunu parametrelerle birlikte önbelleğe alır."""
     param_dict = dict(params)
     return cl.run_algorithm(algorithm, X, param_dict, max_hier_rows=max_hier_rows)
+
+
+@st.cache_data(show_spinner=False)
+def cached_other_models(X_train: np.ndarray, y_train: np.ndarray) -> dict:
+    """RF, SVM ve Naive Bayes modellerini önbellekten döndürür (ağaç derinliğinden bağımsız)."""
+    return cf.train_other_models(X_train, y_train)
+
+
+@st.cache_data(show_spinner=False)
+def cached_tree_model(X_train: np.ndarray, y_train: np.ndarray, tree_depth: int):
+    return cf.train_tree(X_train, y_train, tree_depth)
+
+
+@st.cache_data(show_spinner=False)
+def cached_tree_png(
+    X_train: np.ndarray,
+    y_train: np.ndarray,
+    tree_depth: int,
+    features: tuple,
+    class_names: tuple,
+    visual_depth: int,
+) -> bytes:
+    """Karar ağacı görselini PNG baytı olarak önbellekler (hızlı render)."""
+    model = cached_tree_model(X_train, y_train, tree_depth)
+    fig = cf.decision_tree_figure(model, list(features), list(class_names), visual_depth=visual_depth)
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=125, bbox_inches="tight", facecolor=fig.get_facecolor())
+    plt.close(fig)
+    return buf.getvalue()
+
+
+@st.cache_data(show_spinner=False)
+def cached_dendrogram_png(X: np.ndarray, names: tuple, n_clusters: int, linkage: str) -> bytes:
+    """Dendrogram görselini PNG baytı olarak önbellekler."""
+    n_sub = min(MAX_DENDROGRAM_ROWS, len(X))
+    idx = np.sort(np.random.default_rng(RANDOM_STATE).choice(len(X), size=n_sub, replace=False))
+    labels_series = pd.Series([names[i] for i in idx])
+    fig = plots.dendrogram_figure(X[idx], labels_series, n_clusters, linkage)
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=120, bbox_inches="tight", facecolor=fig.get_facecolor())
+    plt.close(fig)
+    return buf.getvalue()
 
 
 @st.cache_data(show_spinner=False)
@@ -64,48 +117,161 @@ def cached_grid_search(X_train: np.ndarray, y_train: np.ndarray, X_test: np.ndar
     return cf.run_grid_search(X_train, y_train, X_test, y_test)
 
 
+@st.cache_data(show_spinner=False)
+def cached_dbscan_eps(raw_df: pd.DataFrame, features: tuple) -> float:
+    """DBSCAN eps önerisini veri + özellik imzasıyla önbellekler."""
+    clean_for_dbscan, _, _ = du.clean_data(raw_df, list(features))
+    if len(clean_for_dbscan) >= 10:
+        dbscan_x = du.scale_features(clean_for_dbscan, tuple(features))
+        return float(cl.suggest_dbscan_params(dbscan_x, 8)["eps"])
+    return 1.2
+
+
+@st.cache_data(show_spinner=False)
+def landing_preview_metrics(dataset_id: str) -> dict:
+    """Açılış kartları için kayıt sayısı ve ilk 3 özelliğin ortalamasını önbellekli hazırlar."""
+    preview_df, _, _, preview_labels, _, _ = du.load_dataset(dataset_id)
+    spec = datasets.get_spec(dataset_id)
+    values = []
+    for feature in spec.features[:3]:
+        if feature not in preview_df.columns:
+            continue
+        numeric = pd.to_numeric(preview_df[feature], errors="coerce").dropna()
+        if numeric.empty:
+            continue
+        values.append((str(preview_labels.get(feature, feature)), format_stat_value(feature, numeric.mean())))
+    return {"rows": int(len(preview_df)), "values": values[:3]}
+
+
+# ---------------------------------------------------------------------------
+# Üst bölüm, kenar çubuğu ve ortak parçalar
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Marka simgesi (harici font yüklenmese de bozulmayan vektörel logo)
+# ---------------------------------------------------------------------------
+LOGO_SVG = (
+    '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" '
+    'stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<circle cx="12" cy="12" r="2.6"/><circle cx="12" cy="4.3" r="2"/>'
+    '<circle cx="4.8" cy="18.2" r="2"/><circle cx="19.2" cy="18.2" r="2"/>'
+    '<path d="M12 9.4V6.3M9.8 13.8l-3.3 3M14.2 13.8l3.3 3"/></svg>'
+)
+
+DATASET_MATERIAL_ICONS = {
+    "muzik": "music_note",
+    "otomobil": "directions_car",
+    "spor": "sports_soccer",
+    "finans": "monitoring",
+    "gayrimenkul": "home",
+    "film": "movie",
+    "eticaret": "shopping_bag",
+    "saglik": "favorite",
+    "hava": "partly_cloudy_day",
+    "teknoloji": "devices",
+    "sarap": "wine_bar",
+}
+
+
+def _material_icon(name: str) -> str:
+    """Streamlit'in yerel Material Symbols fontunu kullanan ligatür ikonu üretir."""
+    safe_name = escape(str(name), quote=True)
+    return f'<span class="local-mi" aria-hidden="true">{safe_name}</span>'
+
+
+def _shorten(text: str, limit: int = 30) -> str:
+    text = str(text)
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
 def render_header(source_label: str, is_demo: bool, spec=None) -> None:
-    """Üst başlık ve veri kaynağı bilgisi."""
+    """Kompakt SaaS hero bandı: başlık, açıklama ve kaynak rozetleri."""
     title = spec.name if spec else "VeriAtlas"
-    st.title(title)
-    st.caption(f"{spec.description if spec else 'Kayıtları seçili özelliklere göre kümele ve sınıflandır'} · Kaynak: **{source_label}** · Çevrimdışı")
+    desc = spec.description if spec else "Kayıtları seçili özelliklere göre kümele ve sınıflandır"
+    icon_name = DATASET_MATERIAL_ICONS.get(spec.id, "explore") if spec else "explore"
+    kind = escape(str(spec.source_kind if spec else "Veri"))
+    source_short = escape(_shorten(source_label, 34))
+    st.markdown(
+        f'<div class="atlas-hero">'
+        f'<div class="atlas-hero-main">'
+        f'<div class="atlas-hero-icon">{_material_icon(icon_name)}</div>'
+        f'<div><h1>{escape(str(title))}</h1>'
+        f'<div class="atlas-hero-sub">{escape(str(desc))}</div></div>'
+        f'</div>'
+        f'<div class="atlas-hero-badges">'
+        f'<span class="hero-badge accent">{kind}</span>'
+        f'<span class="hero-badge" title="{escape(str(source_label), quote=True)}">Kaynak: {source_short}</span>'
+        f'<span class="hero-badge">StandardScaler · PCA</span>'
+        f'</div></div>',
+        unsafe_allow_html=True,
+    )
     if is_demo:
-        st.warning("Demo verisi kullanılıyor · `data/tracks.csv` ekle veya kenar çubuğundan CSV yükle.")
+        st.warning("Demo verisi kullanılıyor · `data/tracks.csv` ekleyin veya kenar çubuğundan CSV yükleyin.")
 
 
-def render_domain_overview(
+def render_overview_strip(
     spec,
     raw_df: pd.DataFrame,
     clean_df: pd.DataFrame,
+    df: pd.DataFrame,
     features: list,
+    result: dict,
+    variance_ratio: float,
+    X: np.ndarray,
+    algorithm: str,
+    missing: int,
+    duplicates: int,
 ) -> None:
-    """Aktif veri alanının temel metriklerini ve özellik istatistiklerini gösterir."""
-    st.markdown(
-        f'<div class="section-title">{spec.icon} {spec.name} keşif özeti</div>',
-        unsafe_allow_html=True,
-    )
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Kaynak kayıt", f"{len(raw_df):,}")
-    c2.metric("Analiz için kullanılan kayıt", f"{len(clean_df):,}")
-    c3.metric("Kullanılan ölçüt", len(features))
+    """Sekme çubuğunun üstünde kompakt KPI şeridi ve açılır veri kalitesi / istatistik kartları."""
+    sil, _ = cl.cached_silhouette(X, result["labels"])
+    kept_pct = (len(clean_df) / len(raw_df) * 100.0) if len(raw_df) else 0.0
+    noise = int(result["noise_count"])
 
-    feature_stats = []
-    for feature in features:
-        series = pd.to_numeric(clean_df[feature], errors="coerce").dropna()
-        if series.empty:
-            continue
-        feature_stats.append(
-            {
-                "Ölçüt": spec.labels.get(feature, feature),
-                "Ortalama": f"{series.mean():.2g}",
-                "Medyan": f"{series.median():.2g}",
-            }
+    with st.container(key="kpi_strip"):
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric(
+            "Analiz kaydı", format_tr_number(len(df), 0),
+            delta=f"{len(features)} özellik" if algorithm != "DBSCAN" else None,
+            delta_color="off", icon=":material/dataset:",
         )
+        c2.metric(
+            "Küme sayısı", result["n_clusters"],
+            delta=f"{format_tr_number(noise, 0)} gürültü" if algorithm == "DBSCAN" else None,
+            delta_color="off", icon=":material/hub:",
+        )
+        c3.metric("Silhouette", "—" if sil is None else f"{sil:.3f}", icon=":material/analytics:")
+        c4.metric("Açıklanan varyans", f"%{variance_ratio * 100:.1f}", icon=":material/pie_chart:")
 
-    if feature_stats:
-        with st.expander(f"Özellik istatistikleri · {len(feature_stats)} ölçüt", expanded=False):
-            st.caption("Değerler, analiz için kullanılan temizlenmiş örnek üzerinden hesaplanır.")
-            st.dataframe(pd.DataFrame(feature_stats), width="stretch", hide_index=True)
+    q_col, s_col = st.columns(2)
+    with q_col:
+        with st.expander("Veri kalitesi ve kaynak", icon=":material/verified:", expanded=False):
+            q1, q2, q3, q4 = st.columns(4)
+            q1.metric("Kaynak satırı", format_tr_number(len(raw_df), 0))
+            q2.metric("Eksik satır", format_tr_number(missing, 0))
+            q3.metric("Yinelenen satır", format_tr_number(duplicates, 0))
+            q4.metric("Analiz satırı", format_tr_number(len(clean_df), 0))
+            st.caption(
+                f"Temizleme sonrası %{kept_pct:.1f} veri analize dahil edildi · "
+                f"Algoritma: {algorithm} · Örnekleme sınırı: {format_tr_number(MAX_MAIN_ROWS, 0)}"
+            )
+    with s_col:
+        feature_stats = []
+        for feature in features:
+            series = pd.to_numeric(clean_df[feature], errors="coerce").dropna()
+            if series.empty:
+                continue
+            feature_stats.append(
+                {
+                    "Ölçüt": spec.labels.get(feature, feature),
+                    "Ortalama": format_stat_value(feature, series.mean()),
+                    "Medyan": format_stat_value(feature, series.median()),
+                    "Std. sapma": format_stat_value(feature, series.std()),
+                }
+            )
+        with st.expander(f"Özellik istatistikleri · {len(feature_stats)} ölçüt", icon=":material/table_chart:", expanded=False):
+            st.caption("Değerler, analiz için kullanılan temizlenmiş kayıtlar üzerinden hesaplanır.")
+            if feature_stats:
+                st.dataframe(pd.DataFrame(feature_stats), width="stretch", hide_index=True)
 
 
 @st.cache_data(ttl=900, show_spinner=False)
@@ -139,9 +305,9 @@ def render_live_api_panel(spec) -> None:
     """Alan API bağlantısını yalnızca gerçek anahtarsız kaynağı destekleyen alanlarda gösterir."""
     if spec.id != "hava":
         return
-    st.markdown('<div class="section-title">Canlı hava verisi</div>', unsafe_allow_html=True)
+    st.subheader("Canlı hava verisi", icon=":material/cloud:")
     city = st.text_input("Şehir", value="Istanbul", key=f"live_weather_city_{spec.id}")
-    if st.button("Canlı veriyi getir", key="live_weather_fetch"):
+    if st.button("Canlı veriyi getir", key="live_weather_fetch", icon=":material/refresh:"):
         try:
             result = fetch_open_meteo(city)
             place = result["place"]
@@ -191,7 +357,7 @@ def render_domain_comparison(spec, df: pd.DataFrame) -> None:
             x=work[x_col],
             y=work[y_col],
             mode="lines",
-            line=dict(color="#38BDF8", width=2),
+            line=dict(color="#38BDF8", width=2.2),
             name=y_title,
         )
         fig = go.Figure(trace)
@@ -203,40 +369,39 @@ def render_domain_comparison(spec, df: pd.DataFrame) -> None:
             x=tech_df[x_col],
             y=tech_df[y_col],
             mode="lines",
-            line=dict(color="#38BDF8", width=2),
+            line=dict(color="#38BDF8", width=2.2),
             name=y_title,
         ))
     else:
+        hover_text = work["track_name"].astype(str).map(escape) + "<br>" + work["artists"].astype(str).map(escape)
         fig = go.Figure(go.Scatter(
             x=work[x_col],
             y=work[y_col],
             mode="markers",
             marker=dict(
-                size=7,
+                size=6.5,
                 color=work[y_col],
-                colorscale="Turbo",
-                opacity=0.78,
-                line=dict(color="#0B1120", width=0.5),
+                colorscale="Viridis",
+                opacity=0.8,
+                line=dict(color="#070B14", width=0.4),
             ),
-            text=work["track_name"].astype(str) + "<br>" + work["artists"].astype(str),
-            hovertemplate="%{text}<br>" + x_title + ": %{x}<br>" + y_title + ": %{y}<extra></extra>",
+            text=hover_text,
+            hovertemplate=f"%{{text}}<br>{escape(x_title)}: %{{x}}<br>{escape(y_title)}: %{{y}}<extra></extra>",
         ))
 
+    fig = plots.theme_fig(fig, height=360, showlegend=False)
     fig.update_layout(
-        title=dict(text=f"<b>{spec.name}</b> · alan odaklı karşılaştırma", font=dict(size=14), x=0.01),
+        title=dict(text=f"<b>{escape(str(spec.name))}</b> · alan odaklı karşılaştırma", font=dict(size=14), x=0.01),
         xaxis_title=x_title,
         yaxis_title=y_title,
-        height=420,
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor=THEME["plot_bg"],
-        font=dict(color=THEME["text"], family="Inter, system-ui, -apple-system, sans-serif"),
-        margin=dict(l=55, r=30, t=55, b=55),
+        margin=dict(l=58, r=32, t=56, b=52),
     )
     st.plotly_chart(fig, width="stretch", key=f"domain_chart_{spec.id}")
 
 
 def clear_dataset_sensitive_state() -> None:
-    """Veri seti değiştirilince önceki filtre ve tahminleri temizler."""
+    """Veri seti değiştirilince önceki filtre, tahmin ve analiz sonuçlarını temizler."""
+    st.session_state["main_tabs"] = MAIN_TABS[0]
     for key in (
         "new_song_pca",
         "upload_map",
@@ -246,11 +411,14 @@ def clear_dataset_sensitive_state() -> None:
         "pl_clusters",
         "radar_mode",
         "kmeans_lab_state",
+        "grid_search_sig",
     ):
         st.session_state.pop(key, None)
     extras.reset_csv_upload_state()
     for key in list(st.session_state.keys()):
-        if key.startswith(("mood_overrides_", "cluster_overrides_", "map_view_", "map3d_", "dbscan_eps_", "dbscan_min_")):
+        if key.startswith(
+            ("mood_overrides_", "cluster_overrides_", "map_view_", "map3d_", "dbscan_eps_", "dbscan_min_", "best_k_open_")
+        ):
             st.session_state.pop(key, None)
 
 
@@ -264,10 +432,11 @@ def render_sidebar(
 ):
     """Ortak özellik ve algoritma ayarlarını kenar çubuğunda toplar."""
     st.sidebar.markdown(
-        '<div class="sidebar-brand"><span>◉</span><div><b>VeriAtlas</b><small>Veri keşif platformu</small></div></div>',
+        f'<div class="sidebar-brand"><div class="brand-mark">{LOGO_SVG}</div>'
+        '<div class="brand-text"><b>VeriAtlas</b><small>Veri Keşif Platformu</small></div></div>',
         unsafe_allow_html=True,
     )
-    dataset_options = {spec.id: f"{spec.icon} {spec.name}" for spec in datasets.DATASET_CATALOG}
+    dataset_options = {item.id: f"{item.icon} {item.name}" for item in datasets.DATASET_CATALOG}
     active_id = st.session_state.get("active_dataset", "muzik")
     if "dataset_switcher" not in st.session_state:
         st.session_state["dataset_switcher"] = active_id
@@ -277,29 +446,36 @@ def render_sidebar(
         format_func=lambda dataset_id: dataset_options[dataset_id],
         index=None,
         key="dataset_switcher",
+        icon=":material/database:",
     )
     if selected_id != active_id:
         st.session_state["active_dataset"] = selected_id
         clear_dataset_sensitive_state()
         st.rerun()
-    st.sidebar.caption(f"{spec.icon if spec else '📊'} {source_label}")
-    if spec and spec.source_url:
-        st.sidebar.markdown(
-            f"[Kaynak ve lisans bilgisi]({spec.source_url})",
-            help=spec.source_license,
-        )
-        st.sidebar.caption(f"Veri erişim tarihi: {spec.source_accessed or '29.12.2026'}")
 
-    if st.sidebar.button("← Tüm veri setleri", width="stretch", key="back_to_dataset_landing"):
+    if spec and spec.source_url:
+        url = escape(str(spec.source_url), quote=True)
+        st.sidebar.markdown(
+            f'<div class="source-meta" title="{escape(str(spec.source_license), quote=True)}">'
+            f'<a href="{url}" target="_blank" rel="noopener">{escape(str(spec.source_name))}</a>'
+            f'<small>{escape(str(spec.source_kind))} · Erişim: {escape(str(spec.source_accessed or "29.12.2026"))}</small>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+    else:
+        st.sidebar.caption(source_label)
+
+    if st.sidebar.button("Tüm veri setleri", icon=":material/arrow_back:", width="stretch", key="back_to_dataset_landing"):
         st.session_state.pop("active_dataset", None)
         clear_dataset_sensitive_state()
         st.rerun()
 
-    st.sidebar.markdown("## Veri ve analiz")
+    st.sidebar.markdown('<div class="sidebar-section">Veri ve özellikler</div>', unsafe_allow_html=True)
     labels = feature_labels or FEATURE_LABELS
 
     if uploaded_features:
         features = list(uploaded_features)
+        st.sidebar.caption(f"Yüklenen CSV · {len(features)} özellik seçili")
     else:
         available_numeric = [
             c for c in raw_df.columns
@@ -319,8 +495,8 @@ def render_sidebar(
             st.sidebar.error("En az 2 sayısal özellik seçin.")
             st.stop()
 
-    st.sidebar.divider()
-    algorithm = st.sidebar.selectbox("Kümeleme algoritması", list(ALGORITHMS.keys()), index=0)
+    st.sidebar.markdown('<div class="sidebar-section">Kümeleme algoritması</div>', unsafe_allow_html=True)
+    algorithm = st.sidebar.selectbox("Kümeleme algoritması", list(ALGORITHMS.keys()), index=0, label_visibility="collapsed")
     st.sidebar.caption(ALGORITHM_DESCRIPTIONS[algorithm])
     params = {}
     if algorithm == "K-means":
@@ -329,13 +505,7 @@ def render_sidebar(
         params["n_clusters"] = st.sidebar.slider("Küme sayısı", 2, 10, 5)
         params["linkage"] = st.sidebar.selectbox("Linkage", LINKAGE_OPTIONS, index=0)
     elif algorithm == "DBSCAN":
-        clean_for_dbscan, _, _ = du.clean_data(raw_df, features)
-        if len(clean_for_dbscan) >= 10:
-            dbscan_x = du.scale_features(clean_for_dbscan, tuple(features))
-            dbscan_default = cl.suggest_dbscan_params(dbscan_x, 8)
-            eps_default = dbscan_default["eps"]
-        else:
-            eps_default = 1.2
+        eps_default = cached_dbscan_eps(raw_df, tuple(features))
         st.sidebar.caption("eps önerisi k-uzaklık eğrisine göre hesaplanır.")
         params["eps"] = st.sidebar.slider(
             "eps (ε)",
@@ -360,6 +530,24 @@ def render_sidebar(
     return features, algorithm, params
 
 
+def _auto_cluster_names(
+    labels: np.ndarray,
+    df: pd.DataFrame,
+    features: list,
+    spec,
+    feature_labels=None,
+) -> dict:
+    spec = spec or datasets.get_spec("muzik")
+    if spec.id == "muzik":
+        return cl.suggest_mood_names(labels, df, features, feature_labels)
+    return {
+        int(cluster): (
+            "Aykırı kayıt" if cluster < 0 else f"{spec.item_name} kümesi {cluster}"
+        )
+        for cluster in sorted(set(int(value) for value in labels))
+    }
+
+
 def get_cluster_names(
     labels: np.ndarray,
     df: pd.DataFrame,
@@ -369,32 +557,41 @@ def get_cluster_names(
     feature_labels=None,
 ) -> dict:
     """Müzik kümelerine ruh hâli, diğer veri kümelerine alan adı verir."""
-    if spec.id == "muzik":
-        auto = cl.suggest_mood_names(labels, df, features, feature_labels)
-    else:
-        auto = {
-            int(cluster): (
-                "Aykırı kayıt" if cluster < 0 else f"{spec.item_name} kümesi {cluster}"
-            )
-            for cluster in sorted(set(int(value) for value in labels))
-        }
+    auto = _auto_cluster_names(labels, df, features, spec, feature_labels)
     key = f"cluster_overrides_{signature}"
     overrides = st.session_state.get(key, {})
     return {**auto, **overrides}
 
 
-def render_cluster_name_editor(labels: np.ndarray, cluster_names: dict, signature: str, spec) -> dict:
+def render_cluster_name_editor(
+    labels: np.ndarray,
+    cluster_names: dict,
+    signature: str,
+    spec,
+    auto_names: dict | None = None,
+) -> dict:
     """Küme adlarını kullanıcının veri alanına uygun biçimde düzenlemesine izin verir."""
     spec = spec or datasets.get_spec("muzik")
     key = f"cluster_overrides_{signature}"
     clusters = sorted(set(int(c) for c in labels))
+    auto_names = auto_names or {
+        c: cluster_names.get(c, f"Küme {c}") for c in clusters
+    }
     title = "Küme ruh hâli adlarını düzenle" if spec.id == "muzik" else f"{spec.item_name} kümesi adlarını düzenle"
     caption = (
         "Otomatik öneriler enerji, neşe ve akustiklik ortalamalarına göre üretilir."
         if spec.id == "muzik"
         else f"Etiketler, seçili {spec.item_name.lower()} özelliklerine göre oluşturulur."
     )
-    with st.expander(f"🏷️ {title}", expanded=False):
+
+    def _reset_names() -> None:
+        # Streamlit widget anahtarlarını callback sonrası geri yüklediği için silmek yerine
+        # otomatik adı doğrudan session_state üzerinden widget'a atıyoruz.
+        for cluster_id in clusters:
+            st.session_state[f"{key}_{cluster_id}"] = auto_names.get(cluster_id, f"Küme {cluster_id}")
+        st.session_state.pop(key, None)
+
+    with st.expander(title, icon=":material/label:", expanded=False):
         st.caption(caption)
         cols = st.columns(2)
         edits = {}
@@ -402,12 +599,16 @@ def render_cluster_name_editor(labels: np.ndarray, cluster_names: dict, signatur
             with cols[i % 2]:
                 label = "Gürültü (aykırı)" if c < 0 else f"Küme {c}"
                 edits[c] = st.text_input(label, value=cluster_names.get(c, label), key=f"{key}_{c}")
-        if st.button("Otomatik adlara dön", key=f"reset_{key}"):
-            st.session_state.pop(key, None)
-            st.rerun()
-        else:
-            st.session_state[key] = edits
-    return {**cluster_names, **st.session_state.get(key, {})}
+        reset_clicked = st.button("Otomatik adlara dön", key=f"reset_{key}", on_click=_reset_names, icon=":material/restart_alt:")
+
+    overrides = {c: v for c, v in edits.items() if v != auto_names.get(c, cluster_names.get(c))}
+    if overrides:
+        st.session_state[key] = overrides
+    else:
+        st.session_state.pop(key, None)
+    if reset_clicked:
+        return {c: auto_names.get(c, cluster_names.get(c)) for c in clusters}
+    return {c: overrides.get(c, cluster_names.get(c)) for c in clusters}
 
 
 def render_record_cards(
@@ -419,15 +620,16 @@ def render_record_cards(
     item_name: str,
     group_name: str,
 ) -> None:
-    """Aktif veri setinde bulunan gerçek alanlarla küçük kartlar gösterir."""
-    st.markdown(f'<div class="section-title">{item_name} kartları</div>', unsafe_allow_html=True)
-    st.caption("Kartlar yalnızca veri setinde bulunan alanları gösterir.")
+    """Aktif veri setinde bulunan gerçek alanlarla güvenli HTML kayıt kartları gösterir."""
+    st.subheader(f"{item_name} kartları", icon=":material/cards:")
+    st.caption("Kartlar yalnızca veri setinde bulunan gerçek alanları gösterir.")
     sample = df.head(6)
     cards = []
-    for i, row in sample.iterrows():
-        title = str(row.get("track_name", f"{item_name} {i + 1}"))
-        sub = str(row.get("artists", ""))
-        segment = cluster_names.get(int(labels[i]), f"Küme {int(labels[i])}")
+    for pos, (_, row) in enumerate(sample.iterrows()):
+        raw_title = row.get("track_name", f"{item_name} {pos + 1}")
+        title = escape(str(raw_title))
+        sub = escape(str(row.get("artists", "")))
+        segment = escape(str(cluster_names.get(int(labels[pos]), f"Küme {int(labels[pos])}")))
         values = []
         for feature in features[:4]:
             if feature not in df.columns:
@@ -436,18 +638,18 @@ def render_record_cards(
             if pd.isna(value):
                 continue
             if isinstance(value, (float, np.floating)):
-                value_text = f"{float(value):.3g}"
+                value_text = format_stat_value(feature, float(value))
             else:
                 value_text = str(value)
             values.append(
                 f'<div class="record-card-value">'
-                f'<span>{feature_labels.get(feature, feature)}</span><b>{value_text}</b>'
+                f'<span>{escape(str(feature_labels.get(feature, feature)))}</span><b>{escape(value_text)}</b>'
                 f'</div>'
             )
         cards.append(
-            f'<div class="record-card">'
+            f'<div class="record-card" title="{title}">'
             f'<div class="record-card-title">{title}</div>'
-            f'<div class="record-card-sub">{group_name}: {sub} · {segment}</div>'
+            f'<div class="record-card-sub">{escape(str(group_name))}: {sub} · {segment}</div>'
             f'{"".join(values)}'
             f'</div>'
         )
@@ -456,6 +658,10 @@ def render_record_cards(
         unsafe_allow_html=True,
     )
 
+
+# ---------------------------------------------------------------------------
+# Sekme içerikleri (yalnızca açık sekme yürütülür)
+# ---------------------------------------------------------------------------
 
 def tab_map(
     df,
@@ -478,18 +684,15 @@ def tab_map(
     pca_model = du.fit_pca(X, 2)
     centers_2d = pca_model.transform(centers) if centers is not None and len(centers) else None
 
-    c1, c2, c3, c4, c5 = st.columns(5)
-    c1.metric(item_name, f"{len(df):,}")
-    c2.metric("Küme", result["n_clusters"])
-    c3.metric("Gürültü", f"{result['noise_count']:,}" if algorithm == "DBSCAN" else "—")
-    c4.metric("Açıklanan varyans", f"%{variance_ratio * 100:.1f}")
-    with c5:
-        extras.render_silhouette_card(X, labels, algorithm)
-
     if result["note"]:
         st.info(result["note"])
     if algorithm == "DBSCAN" and result["n_clusters"] == 0:
-        st.warning("Hiç küme bulunamadı. `eps` artırın veya `min_samples` azaltın.")
+        st.warning("Hiç küme bulunamadı. `eps` değerini artırın veya `min_samples` değerini azaltın.")
+
+    cluster_names = render_cluster_name_editor(
+        labels, cluster_names, signature, spec,
+        auto_names=_auto_cluster_names(labels, df, features, spec, feature_labels),
+    )
 
     map_view = st.segmented_control(
         "Harita görünümü",
@@ -497,7 +700,7 @@ def tab_map(
         default="2B harita",
         key=f"map_view_{signature}",
     )
-    if map_view == "2B harita":
+    if map_view in (None, "2B harita"):
         st.plotly_chart(
             plots.scatter_map(
                 df, pca_coords, labels, algorithm,
@@ -509,6 +712,7 @@ def tab_map(
                 variance_ratio=variance_ratio,
                 item_name=item_name,
                 group_name=group_name,
+                height=540,
             ),
             width="stretch",
             key="map_main",
@@ -557,7 +761,7 @@ def tab_map(
                 plot_df = df.iloc[sample_idx].reset_index(drop=True)
                 plot_labels = labels[sample_idx]
                 st.caption(
-                    f"Performans için 3B görünüm {max_3d_rows:,} deterministik örnekle sınırlıdır."
+                    f"Performans için 3B görünüm {format_tr_number(max_3d_rows, 0)} deterministik örnekle sınırlıdır."
                 )
             else:
                 plot_df = df
@@ -572,6 +776,7 @@ def tab_map(
                     z_col,
                     feature_labels=feature_labels,
                     item_name=item_name,
+                    height=580,
                 ),
                 width="stretch",
                 key="map_3d",
@@ -581,15 +786,17 @@ def tab_map(
 
     left, right = st.columns([1.15, 1])
     with left:
-        st.markdown(f'<div class="section-title">Seçili {item_name.lower()} · küme aidiyeti</div>', unsafe_allow_html=True)
+        st.subheader(f"Seçili {item_name.lower()} · küme aidiyeti", icon=":material/donut_small:")
         options = [f"{row.track_name} — {row.artists}" for row in df.itertuples(index=False)]
-        chosen = st.selectbox(f"{item_name} seçin", options=range(len(df)), format_func=lambda i: options[i], index=0)
+        chosen = st.selectbox(
+            f"{item_name} seçin", options=range(len(df)), format_func=lambda i: options[i], index=0
+        )
         probs = result["probabilities"]
         if algorithm == "GMM" and probs is not None:
             st.plotly_chart(plots.membership_bar(probs[chosen], cluster_names, "GMM", chosen), width="stretch", key="membership_gmm")
             st.caption("GMM: yumuşak atama (olasılık) · K-means: tek kümeye %100 atama.")
         elif algorithm == "K-means":
-            hard = np.zeros(result["n_clusters"])
+            hard = np.zeros(max(result["n_clusters"], int(labels[chosen]) + 1))
             hard[int(labels[chosen])] = 1.0
             st.plotly_chart(plots.membership_bar(hard, cluster_names, "K-means", chosen), width="stretch", key="membership_kmeans")
             st.caption("K-means: katı atama · GMM: birden fazla kümeye olasılıklı atama.")
@@ -597,10 +804,34 @@ def tab_map(
             st.info(f"{cluster_names.get(int(labels[chosen]), f'Küme {int(labels[chosen])}')} · katı atama (olasılık yok).")
 
     with right:
-        st.markdown(f'<div class="section-title">Benzer {item_name.lower()}ler</div>', unsafe_allow_html=True)
-        st.caption(f"Ölçeklenmiş özellik uzayında en yakın 5 {item_name.lower()}")
+        st.subheader(f"Benzer {item_name.lower()} kayıtları", icon=":material/group_work:")
+        st.caption(f"Ölçeklenmiş özellik uzayında en yakın 5 kayıt ({group_name} ve uzaklık)")
         similar = cl.nearest_tracks(df, X, chosen, 5, item_name, group_name)
         st.dataframe(similar, width="stretch", hide_index=True)
+        st.caption("İpucu: Soldaki listeden farklı bir kayıt seçerek benzerlerini karşılaştırabilirsiniz.")
+
+    st.divider()
+    rcol, ocol = st.columns([1, 1])
+    with rcol:
+        extras.render_radar(
+            df, labels, features, cluster_names,
+            feature_labels=feature_labels,
+        )
+    with ocol:
+        extras.render_outliers(
+            df, X, labels, centers, pca_coords, algorithm, cluster_names, item_name, group_name
+        )
+
+    extras.render_best_k_finder(X, algorithm)
+
+    domain_exp_key = f"domain_chart_open_{spec.id if spec else 'default'}"
+    domain_exp = st.expander(
+        "Alan odaklı karşılaştırma grafiği", icon=":material/insights:",
+        on_change="rerun", key=domain_exp_key,
+    )
+    if st.session_state.get(domain_exp_key, False):
+        with domain_exp:
+            render_domain_comparison(spec, df)
 
     render_record_cards(
         df,
@@ -612,21 +843,8 @@ def tab_map(
         group_name,
     )
 
-    render_cluster_name_editor(labels, cluster_names, signature, spec)
-
-    st.divider()
-    st.markdown('<div class="section-title">Ek analizler</div>', unsafe_allow_html=True)
-    rcol, ocol = st.columns([1.25, 1])
-    with rcol:
-        extras.render_radar(
-            df, labels, features, cluster_names,
-            feature_labels=feature_labels,
-        )
-    with ocol:
-        extras.render_outliers(
-            df, X, labels, centers, pca_coords, algorithm, cluster_names, item_name, group_name
-        )
-    extras.render_best_k_finder(X, algorithm)
+    if spec is not None:
+        render_live_api_panel(spec)
 
 
 def tab_comparison(df, X, pca_coords, params, algorithm, max_hier_rows):
@@ -647,16 +865,19 @@ def tab_comparison(df, X, pca_coords, params, algorithm, max_hier_rows):
 
     st.plotly_chart(plots.comparison_grid(pca_coords, results), width="stretch", key="comparison_grid")
 
+    # Silhouette skorları yalnızca bir kez hesaplanır (önbellekli) ve kart + tabloda paylaşılır.
+    silhouettes = {name: cl.cached_silhouette(X, res["labels"])[0] for name, res in results.items()}
+
     cols = st.columns(4)
     for col, (name, res) in zip(cols, results.items()):
+        sil = silhouettes[name]
         with col:
-            sil, _ = cl.compute_silhouette(X, res["labels"])
             st.metric(name, f"{res['n_clusters']} küme",
                       delta=f"{res['noise_count']} gürültü" if name == "DBSCAN" else
-                      (f"silhouette {sil:.3f}" if sil is not None else None))
+                      (f"silhouette {sil:.3f}" if sil is not None else None),
+                      delta_color="off", icon=":material/bubble_chart:")
 
-    st.markdown('<div class="section-title">Karşılaştırma tablosu</div>', unsafe_allow_html=True)
-    silhouettes = {name: cl.compute_silhouette(X, res["labels"])[0] for name, res in results.items()}
+    st.subheader("Karşılaştırma tablosu", icon=":material/table:")
     table = pd.DataFrame([
         {"Algoritma": "K-means", "K": "Baştan verilir", "Aykırı": "Duyarlı",
          "Hız": "Çok hızlı", "Şekil": "Yuvarlak", "Atama": "Katı",
@@ -673,23 +894,27 @@ def tab_comparison(df, X, pca_coords, params, algorithm, max_hier_rows):
     ])
     st.dataframe(table.round(3), width="stretch", hide_index=True)
 
-    st.markdown('<div class="section-title">Hierarchical · Dendrogram</div>', unsafe_allow_html=True)
+    st.subheader("Hierarchical · Dendrogram", icon=":material/account_tree:")
     st.caption("100 kayıt örneğinde kümelerin birleşme ağacı; kesikli çizgi küme sayısını gösterir.")
-    n_sub = min(MAX_DENDROGRAM_ROWS, len(df))
-    idx = np.sort(np.random.default_rng(RANDOM_STATE).choice(len(df), size=n_sub, replace=False))
-    n_clusters_dendro = min(results["Hierarchical"]["n_clusters"], n_sub)
-    st.pyplot(plots.dendrogram_figure(
-        X[idx], df.iloc[idx]["track_name"], n_clusters_dendro, all_params["Hierarchical"]["linkage"]
-    ), width="stretch")
+    n_clusters_dendro = min(results["Hierarchical"]["n_clusters"], MAX_DENDROGRAM_ROWS)
+    st.image(
+        cached_dendrogram_png(
+            X,
+            tuple(df["track_name"].astype(str)),
+            n_clusters_dendro,
+            all_params["Hierarchical"]["linkage"],
+        ),
+        width="stretch",
+    )
 
 
 def tab_classification(df, X, labels, features, cluster_names, algorithm, scaler, spec, feature_labels=None):
     """Sekme 3: dört sınıflandırıcı, metrikler, karar ağacı ve yeni kayıt tahmini."""
-    c1, c2 = st.columns([1, 2])
+    c1, c2 = st.columns(2)
     with c1:
-        test_size = st.slider("Test oranı", 0.10, 0.40, 0.20, 0.05)
+        test_size = st.slider("Test oranı", 0.10, 0.40, 0.20, 0.05, key="cls_test_size")
     with c2:
-        tree_depth = st.slider("Decision Tree derinliği", 1, 20, 5)
+        tree_depth = st.slider("Decision Tree derinliği", 1, 20, 5, key="cls_tree_depth")
 
     prep, msg = cf.prepare_classification(df, X, labels, exclude_noise=(algorithm == "DBSCAN"), test_size=test_size)
     if prep is None:
@@ -700,27 +925,29 @@ def tab_classification(df, X, labels, features, cluster_names, algorithm, scaler
     classes = prep["classes"]
     class_names = [cluster_names.get(int(c), f"Küme {c}") for c in classes]
 
-    with st.spinner("Sınıflandırıcılar eğitiliyor..."):
-        models = cf.train_models(prep["X_train"], prep["y_train"], tree_depth=tree_depth)
+    models = {
+        "Decision Tree": cached_tree_model(prep["X_train"], prep["y_train"], tree_depth),
+        **cached_other_models(prep["X_train"], prep["y_train"]),
+    }
     compare_df = cf.compare_models(models, prep["X_test"], prep["y_test"], classes)
 
     k1, k2, k3 = st.columns(3)
     best_name = compare_df["F1"].idxmax()
-    k1.metric("Eğitim / Test", f"{len(prep['X_train'])} / {len(prep['X_test'])}")
-    k2.metric("Sınıf sayısı", len(classes))
-    k3.metric("En iyi model (F1)", best_name, f"{compare_df.loc[best_name, 'F1']:.3f}")
+    k1.metric("Eğitim / Test", f"{len(prep['X_train'])} / {len(prep['X_test'])}", icon=":material/splitscreen:")
+    k2.metric("Sınıf sayısı", len(classes), icon=":material/category:")
+    k3.metric("En iyi model (F1)", best_name, f"{compare_df.loc[best_name, 'F1']:.3f}", icon=":material/trophy:")
 
     st.plotly_chart(plots.metrics_bar(compare_df), width="stretch", key="metrics_bar")
     st.dataframe(compare_df.round(4), width="stretch")
 
-    st.markdown('<div class="section-title">Confusion Matrix</div>', unsafe_allow_html=True)
+    st.subheader("Confusion Matrix", icon=":material/grid_on:")
     cm_cols = st.columns(2)
     for i, name in enumerate(CLASSIFIER_NAMES):
         cm = cf.evaluate_model(models[name], prep["X_test"], prep["y_test"], classes)["cm"]
         with cm_cols[i % 2]:
             st.plotly_chart(plots.confusion_heatmap(cm, class_names), width="stretch", key=f"cm_{name}")
 
-    st.markdown('<div class="section-title">Özellik önemi ve karar ağacı</div>', unsafe_allow_html=True)
+    st.subheader("Özellik önemi ve karar ağacı", icon=":material/account_tree:")
     imp_cols = st.columns([1, 1.35])
     with imp_cols[0]:
         st.plotly_chart(plots.feature_importance_bar(
@@ -729,15 +956,20 @@ def tab_classification(df, X, labels, features, cluster_names, algorithm, scaler
         ),
                         width="stretch", key="rf_importance")
     with imp_cols[1]:
-        st.pyplot(cf.decision_tree_figure(models["Decision Tree"], features, class_names, visual_depth=min(tree_depth, 4)),
-                  width="stretch")
+        st.image(
+            cached_tree_png(
+                prep["X_train"], prep["y_train"], tree_depth,
+                tuple(features), tuple(class_names), min(tree_depth, 4),
+            ),
+            width="stretch",
+        )
         st.caption(
             f"Eğitim: {cf.evaluate_model(models['Decision Tree'], prep['X_train'], prep['y_train'], classes)['accuracy']:.3f} · "
             f"Test: {compare_df.loc['Decision Tree', 'Accuracy']:.3f}"
         )
 
     st.divider()
-    with st.expander("🎯 Yeni kayıt tahmini", expanded=True):
+    with st.expander("Yeni kayıt tahmini", icon=":material/track_changes:", expanded=True):
         model_name = st.selectbox("Model", CLASSIFIER_NAMES, index=1)
         input_cols = st.columns(3)
         values = []
@@ -757,14 +989,14 @@ def tab_classification(df, X, labels, features, cluster_names, algorithm, scaler
         pcol1, pcol2 = st.columns([0.9, 1.3])
         with pcol1:
             st.success(f"**Tahmin:** {cluster_names.get(int(pred), f'Küme {int(pred)}')} · {model_name}")
-            st.caption("Tahmin, harita sekmesinde ★ ile gösterilir.")
+            st.caption("Tahmin edilen kayıt, Harita sekmesinde ★ işaretiyle gösterilir.")
         with pcol2:
+            class_label = "Ruh hâli" if spec.id == "muzik" else f"{spec.item_name} kümesi"
             prob_df = pd.DataFrame({
-                ("Ruh hâli" if spec.id == "muzik" else f"{spec.item_name} kümesi"): class_names,
+                class_label: class_names,
                 "Olasılık": probs,
                 "Küme": classes,
             }).sort_values("Olasılık", ascending=False)
-            class_label = "Ruh hâli" if spec.id == "muzik" else f"{spec.item_name} kümesi"
             fig = plots.theme_fig(
                 go.Figure(go.Bar(
                     x=prob_df["Olasılık"] * 100, y=prob_df[class_label], orientation="h",
@@ -778,7 +1010,7 @@ def tab_classification(df, X, labels, features, cluster_names, algorithm, scaler
             st.plotly_chart(fig, width="stretch", key="prediction_probs")
 
 
-def tab_improvement(df, X, labels, features):
+def tab_improvement(df, X, labels, features, signature: str = ""):
     """Sekme 4: GridSearchCV, özellik seçimi, PCA bileşenleri ve overfitting."""
     prep, msg = cf.prepare_classification(df, X, labels, exclude_noise=True, test_size=0.2)
     if prep is None:
@@ -787,9 +1019,16 @@ def tab_improvement(df, X, labels, features):
     if msg:
         st.info(msg)
 
-    st.markdown('<div class="section-title">1) GridSearchCV · en iyi parametreler</div>', unsafe_allow_html=True)
+    # Gürültü (-1) ve 2'den az örnekli kümeler hazırlıkta ayıklandı; eğriler de aynı temiz satırlarla çalışır.
+    row_idx = prep["row_indices"]
+    X_clean = X[row_idx]
+    y_clean = np.asarray(labels)[row_idx]
+
+    st.subheader("1) GridSearchCV · en iyi parametreler", icon=":material/manage_search:")
     st.caption("Random Forest · 5 katlı çapraz doğrulama · önce / sonra")
-    if st.button("🔍 En iyi parametreleri bul", type="primary"):
+    if st.button("En iyi parametreleri bul", type="primary", icon=":material/play_arrow:", key="grid_search_btn"):
+        st.session_state["grid_search_sig"] = signature or "default"
+    if st.session_state.get("grid_search_sig") == (signature or "default"):
         with st.spinner("Çapraz doğrulama çalışıyor..."):
             result = cached_grid_search(prep["X_train"], prep["y_train"], prep["X_test"], prep["y_test"])
         before, after = result["before"], result["after"]
@@ -803,8 +1042,8 @@ def tab_improvement(df, X, labels, features):
         delta = after["test"] - before["test"]
         st.metric("Test doğruluğu değişimi", f"{after['test']:.4f}", f"{delta:+.4f}")
 
-    st.markdown('<div class="section-title">2) Özellik seçimi</div>', unsafe_allow_html=True)
-    feat_curve = cached_feature_curve(X, labels, tuple(features))
+    st.subheader("2) Özellik seçimi", icon=":material/filter_list:")
+    feat_curve = cached_feature_curve(X_clean, y_clean, tuple(features))
     n_feat = st.slider("En önemli özellik sayısı (N)", 1, len(features), min(4, len(features)))
     row = feat_curve.iloc[n_feat - 1]
     st.metric(f"Doğruluk ({n_feat} özellik)", f"{row['doğruluk']:.4f}")
@@ -814,9 +1053,10 @@ def tab_improvement(df, X, labels, features):
         "Özellik sayısı → doğruluk", "Özellik sayısı (N)", height=300,
     ), width="stretch", key="feat_curve")
 
-    st.markdown('<div class="section-title">3) PCA bileşen sayısı</div>', unsafe_allow_html=True)
-    pca_curve = cached_pca_curve(X, labels)
-    n_comp = st.slider("Bileşen sayısı", 1, X.shape[1], min(2, X.shape[1]))
+    st.subheader("3) PCA bileşen sayısı", icon=":material/space_dashboard:")
+    pca_curve = cached_pca_curve(X_clean, y_clean)
+    max_pca = max(1, len(pca_curve))
+    n_comp = st.slider("Bileşen sayısı", 1, max_pca, min(2, max_pca))
     prow = pca_curve.iloc[n_comp - 1]
     c1, c2 = st.columns(2)
     c1.metric(f"Doğruluk ({n_comp} bileşen)", f"{prow['doğruluk']:.4f}")
@@ -826,7 +1066,7 @@ def tab_improvement(df, X, labels, features):
         "PCA bileşen sayısı → doğruluk ve varyans", "Bileşen sayısı", height=300,
     ), width="stretch", key="pca_curve")
 
-    st.markdown('<div class="section-title">4) Overfitting / Underfitting</div>', unsafe_allow_html=True)
+    st.subheader("4) Overfitting / Underfitting", icon=":material/show_chart:")
     over = cached_overfitting(prep["X_train"], prep["X_test"], prep["y_train"], prep["y_test"], 20)
     st.plotly_chart(plots.line_plot(
         over, "derinlik", [("eğitim", "Eğitim doğruluğu"), ("test", "Test doğruluğu")],
@@ -835,9 +1075,9 @@ def tab_improvement(df, X, labels, features):
 
 
 def tab_about(spec=None):
-    """Sekme 5: proje özeti ve ders konularıyla eşleşme tablosu."""
+    """Sekme 7: veri kaynağı şeffaflığı, proje özeti ve ders konularıyla eşleşme."""
     if spec:
-        st.markdown('<div class="section-title">Veri kaynak ve şeffaflık</div>', unsafe_allow_html=True)
+        st.subheader("Veri kaynak ve şeffaflık", icon=":material/fact_check:")
         provenance = pd.DataFrame([
             ("Veri seti", spec.name),
             ("Kaynak", spec.source_name),
@@ -847,16 +1087,17 @@ def tab_about(spec=None):
             ("Erişim tarihi", spec.source_accessed or "29.12.2026"),
         ], columns=["Bilgi", "Değer"])
         st.dataframe(provenance, width="stretch", hide_index=True)
-    st.markdown('<div class="section-card">', unsafe_allow_html=True)
-    st.markdown('<div class="section-title">Projenin amacı</div>', unsafe_allow_html=True)
-    st.write(
-        "Veri setindeki kayıtları özelliklerine göre 4 kümeleme algoritmasıyla gruplar, "
-        "oluşturulan kümeleri sınıflandırıcılar için etiket olarak kullanır ve sonuçları "
-        "PCA haritası ile performans metrikleriyle gösterir. Tamamen çevrimdışı çalışır."
-    )
-    st.markdown('</div>', unsafe_allow_html=True)
 
-    st.markdown('<div class="section-title">Kullanılan algoritmalar</div>', unsafe_allow_html=True)
+    with st.container(border=True, key="about_goal_card"):
+        st.subheader("Projenin amacı", icon=":material/flag:")
+        st.write(
+            "Veri setindeki kayıtları özelliklerine göre 4 kümeleme algoritmasıyla gruplar, "
+            "oluşturulan kümeleri sınıflandırıcılar için etiket olarak kullanır ve sonuçları "
+            "PCA haritası ile performans metrikleriyle gösterir. Temel analizler tamamen "
+            "çevrimdışı çalışır; yalnızca Hava alanındaki isteğe bağlı canlı hava sorgusu ağ kullanır."
+        )
+
+    st.subheader("Kullanılan algoritmalar", icon=":material/psychology:")
     st.dataframe(pd.DataFrame([
         {"Algoritma": name, "Tür": "Kümeleme (denetimsiz)" if name in ALGORITHMS else "Sınıflandırma (denetimli)",
          "Özet": desc}
@@ -868,7 +1109,7 @@ def tab_about(spec=None):
         {"Algoritma": "Naive Bayes", "Tür": "Sınıflandırma (denetimli)", "Özet": "Özelliklerin bağımsız olduğu varsayımıyla Bayes olasılığına göre hızlı tahmin yapar."},
     ]), width="stretch", hide_index=True)
 
-    st.markdown('<div class="section-title">Sunumdaki konularla eşleşme</div>', unsafe_allow_html=True)
+    st.subheader("Sunumdaki konularla eşleşme", icon=":material/school:")
     st.dataframe(pd.DataFrame([
         ("Kümeleme algoritması seçici", "Kümeleme algoritmaları"),
         ("Aidiyet yüzdeleri ve K-means karşılaştırması", "GMM’de yumuşak atama"),
@@ -882,58 +1123,93 @@ def tab_about(spec=None):
         ("GridSearchCV + çapraz doğrulama", "Hyperparameter Tuning"),
         ("K-means Laboratuvarı", "K-means: iteratif çalışma, centroid temelli"),
         ("Sıra dışı kayıtlar", "DBSCAN: gürültü ve aykırı değer tespiti"),
-        ("Radar grafiği ve çalma listesi", "Kümelemenin kullanım alanları: segmentasyon"),
+        ("Radar grafiği ve hedef arama", "Kümelemenin kullanım alanları: segmentasyon"),
         ("Silhouette skoru ve en iyi K", "Ders dışı ek: kümeleme sonucunu ölçme"),
     ], columns=["Uygulamadaki özellik", "Ders konusu"]), width="stretch", hide_index=True)
 
 
-def render_dataset_landing():
-    st.title("VeriAtlas")
-    st.caption("İncelemek istediğin veri alanını seç; harita, kümeleme ve sınıflandırma seçimine göre değişsin.")
+# ---------------------------------------------------------------------------
+# Açılış sayfası (veri alanı seçimi)
+# ---------------------------------------------------------------------------
 
-    for row_start in range(0, len(datasets.DATASET_CATALOG), 2):
-        cols = st.columns(2)
-        for col, spec in zip(cols, datasets.DATASET_CATALOG[row_start:row_start + 2]):
-            with col:
-                preview_metrics = ""
-                try:
-                    preview_df, _, _, preview_labels, _, _ = du.load_dataset(spec.id)
-                    preview_values = []
-                    for feature in spec.features[:3]:
-                        if feature not in preview_df.columns:
-                            continue
-                        numeric = pd.to_numeric(preview_df[feature], errors="coerce").dropna()
-                        if numeric.empty:
-                            continue
-                        mean_value = float(numeric.mean())
-                        preview_values.append(
-                            f'<div class="preview-metric">'
-                            f'<span>{preview_labels.get(feature, feature)}</span>'
-                            f'<b>{mean_value:.2g}</b>'
-                            f'</div>'
+def render_dataset_landing():
+    st.markdown(
+        '<div class="atlas-hero">'
+        '<div class="atlas-hero-main">'
+        f'<div class="atlas-hero-icon brand-glyph">{LOGO_SVG.replace("width=\"22\" height=\"22\"", "width=\"30\" height=\"30\"")}</div>'
+        '<div><h1>VeriAtlas</h1>'
+        '<div class="atlas-hero-sub">Gerçek veri setlerinde kümeleme, sınıflandırma ve boyut indirgeme. '
+        'İncelemek istediğiniz veri alanını seçin; tüm analizler o alana göre hazırlansın.</div></div>'
+        '</div>'
+        '<div class="atlas-hero-badges">'
+        f'<span class="hero-badge accent">{len(datasets.DATASET_CATALOG)} veri alanı</span>'
+        '<span class="hero-badge">7 analiz sekmesi</span>'
+        '<span class="hero-badge">Çevrimdışı hazır veri</span>'
+        '</div></div>',
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        '<div class="landing-toolbar">'
+        '<span>Keşfetmek istediğiniz veri alanını seçin</span>'
+        '<span class="muted">Kartlardaki değerler gerçek CSV ortalamalarıdır</span>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+
+    catalog = list(datasets.DATASET_CATALOG)
+    with st.container(key="landing_grid"):
+        for row_start in range(0, len(catalog), 3):
+            cols = st.columns(3)
+            for col, spec in zip(cols, catalog[row_start:row_start + 3]):
+                with col:
+                    with st.container(border=True, key=f"card_{spec.id}"):
+                        try:
+                            info = landing_preview_metrics(spec.id)
+                            preview_values = info["values"]
+                            row_count = info["rows"]
+                        except Exception:
+                            preview_values = []
+                            row_count = 0
+
+                        tiles = "".join(
+                            f'<div class="preview-metric" title="{escape(label, quote=True)}">'
+                            f'<span>{escape(label)}</span><b>{escape(value)}</b></div>'
+                            for label, value in preview_values
                         )
-                    preview_metrics = "".join(preview_values)
-                except Exception:
-                    preview_metrics = '<div class="preview-metric"><span>Kaynak durumunu kontrol edin</span></div>'
-                st.markdown(
-                    f'<div class="ds-card">'
-                    f'<div class="ds-card-icon">{spec.icon}</div>'
-                    f'<div class="ds-card-title">{spec.name}</div>'
-                    f'<div class="ds-card-desc">{spec.description}</div>'
-                    f'<div class="preview-grid">{preview_metrics}</div>'
-                    f'<div class="chip chip-accent">{spec.source_kind}</div>'
-                    f'<div class="chip">{len(spec.features)} özellik</div>'
-                    f'<div class="chip">Kaynak: {spec.source_name}</div>'
-                    f'<div class="chip">{spec.source_license}</div>'
-                    f'<div class="chip"><a href="{spec.source_url}" target="_blank" rel="noopener">Kaynağı aç</a></div>'
-                    f'</div>',
-                    unsafe_allow_html=True,
-                )
-                if st.button("Keşfet", key=f"open_dataset_{spec.id}", width="stretch"):
-                    st.session_state["active_dataset"] = spec.id
-                    st.session_state["dataset_switcher"] = spec.id
-                    clear_dataset_sensitive_state()
-                    st.rerun()
+                        if not tiles:
+                            tiles = '<div class="preview-metric"><span>Veri önizlemesi</span><b>—</b></div>'
+
+                        url = escape(str(spec.source_url), quote=True)
+                        source_title = escape(f"{spec.source_name} · {spec.source_license}", quote=True)
+                        foot_left = (
+                            f"{format_tr_number(row_count, 0)} kayıt · {len(spec.features)} özellik"
+                            if row_count
+                            else f"{len(spec.features)} özellik"
+                        )
+                        st.markdown(
+                            f'<div class="lc-head">'
+                            f'<div class="lc-icon">{_material_icon(DATASET_MATERIAL_ICONS.get(spec.id, "explore"))}</div>'
+                            f'<div><div class="lc-title">{escape(str(spec.name))}</div>'
+                            f'<div class="lc-kind">{escape(str(spec.source_kind))}</div></div>'
+                            f'</div>'
+                            f'<div class="lc-desc">{escape(str(spec.description))}</div>'
+                            f'<div class="preview-grid">{tiles}</div>'
+                            f'<div class="lc-foot"><span>{escape(foot_left)}</span>'
+                            f'<a href="{url}" target="_blank" rel="noopener" title="{source_title}">Kaynak ↗</a></div>',
+                            unsafe_allow_html=True,
+                        )
+                        if st.button(
+                            "Keşfet",
+                            key=f"open_dataset_{spec.id}",
+                            width="stretch",
+                            type="primary",
+                            icon=":material/arrow_forward:",
+                            icon_position="right",
+                        ):
+                            st.session_state["active_dataset"] = spec.id
+                            st.session_state["dataset_switcher"] = spec.id
+                            clear_dataset_sensitive_state()
+                            st.rerun()
 
 
 def main():
@@ -962,29 +1238,14 @@ def main():
         spec.features,
         spec,
     )
-    render_header(source_label, is_demo, spec)
 
     clean_df, missing, duplicates = du.clean_data(raw_df, features)
-    with st.expander("Veri kalitesi", expanded=bool(missing or duplicates)):
-        q1, q2, q3, q4 = st.columns(4)
-        q1.metric("Kaynak satırı", f"{len(raw_df):,}")
-        q2.metric("Eksik satır", f"{missing:,}")
-        q3.metric("Yinelenen satır", f"{duplicates:,}")
-        q4.metric("Analiz satırı", f"{len(clean_df):,}")
-        kept_pct = (len(clean_df) / len(raw_df) * 100.0) if len(raw_df) else 0.0
-        st.caption(f"Temizleme sonrası %{kept_pct:.1f} veri analize dahil edildi.")
     if len(clean_df) < 10:
+        render_header(source_label, is_demo, spec)
         st.error("Temizleme sonrası yeterli kayıt kalmadı. Farklı bir CSV veya özellik seçin.")
         st.stop()
 
     df = du.sample_rows(clean_df, MAX_MAIN_ROWS)
-    if len(clean_df) > MAX_MAIN_ROWS:
-        st.info(f"Hız için {len(clean_df):,} kayıttan rastgele {MAX_MAIN_ROWS:,} satır örneklendi (random_state=42).")
-
-    render_domain_overview(spec, raw_df, df, features)
-    render_domain_comparison(spec, df)
-    render_live_api_panel(spec)
-
     X = du.scale_features(df, tuple(features))
     scaler = du.get_scaler(df, tuple(features))
     pca_coords, variance_ratio, _ = du.compute_pca(X, 2)
@@ -994,43 +1255,48 @@ def main():
     signature = f"{source_label}|{algorithm}|{param_sig}|{tuple(features)}"
     cluster_names = get_cluster_names(result["labels"], df, features, signature, spec, feature_labels)
 
-    tabs = st.tabs([
-        "🗺️ Harita",
-        "⚖️ Algoritma Karşılaştırma",
-        "🤖 Sınıflandırma",
-        "🚀 İyileştirme",
-        "🧪 K-means Laboratuvarı",
-        "🎯 Hedef Arama",
-        "ℹ️ Hakkında",
-    ])
-    with tabs[0]:
-        tab_map(
-            df, X, pca_coords, variance_ratio, result, algorithm,
-            cluster_names, features, signature, feature_labels, spec.item_name, spec.group_name, spec,
-        )
-    with tabs[1]:
-        tab_comparison(df, X, pca_coords, params, algorithm, MAX_HIERARCHICAL_ROWS)
-    with tabs[2]:
-        tab_classification(
-            df, X, result["labels"], features, cluster_names, algorithm, scaler, spec, feature_labels
-        )
-    with tabs[3]:
-        tab_improvement(df, X, result["labels"], features)
-    with tabs[4]:
-        extras.render_kmeans_lab(df, pca_coords, variance_ratio, signature)
-    with tabs[5]:
-        extras.render_playlist(
-            df, pca_coords, result["labels"], cluster_names, features, scaler,
-            du.fit_pca(X, 2),
-            target_features=target_features,
-            feature_labels=feature_labels,
-            target_title=target_title,
-            dataset_id=spec.id,
-            item_name=spec.item_name,
-            group_name=spec.group_name,
-        )
-    with tabs[6]:
-        tab_about(spec)
+    render_header(source_label, is_demo, spec)
+    render_overview_strip(spec, raw_df, clean_df, df, features, result, variance_ratio, X, algorithm, missing, duplicates)
+    if len(clean_df) > MAX_MAIN_ROWS:
+        st.caption(f"Hız için {format_tr_number(len(clean_df), 0)} kayıttan deterministik {format_tr_number(MAX_MAIN_ROWS, 0)} satır örneklendi (random_state=42).")
+
+    tabs = st.tabs(list(MAIN_TABS), key="main_tabs", on_change="rerun")
+
+    if tabs[0].open:
+        with tabs[0]:
+            tab_map(
+                df, X, pca_coords, variance_ratio, result, algorithm,
+                cluster_names, features, signature, feature_labels, spec.item_name, spec.group_name, spec,
+            )
+    if tabs[1].open:
+        with tabs[1]:
+            tab_comparison(df, X, pca_coords, params, algorithm, MAX_HIERARCHICAL_ROWS)
+    if tabs[2].open:
+        with tabs[2]:
+            tab_classification(
+                df, X, result["labels"], features, cluster_names, algorithm, scaler, spec, feature_labels
+            )
+    if tabs[3].open:
+        with tabs[3]:
+            tab_improvement(df, X, result["labels"], features, signature)
+    if tabs[4].open:
+        with tabs[4]:
+            extras.render_kmeans_lab(df, pca_coords, variance_ratio, signature)
+    if tabs[5].open:
+        with tabs[5]:
+            extras.render_playlist(
+                df, pca_coords, result["labels"], cluster_names, features, scaler,
+                du.fit_pca(X, 2),
+                target_features=target_features,
+                feature_labels=feature_labels,
+                target_title=target_title,
+                dataset_id=spec.id,
+                item_name=spec.item_name,
+                group_name=spec.group_name,
+            )
+    if tabs[6].open:
+        with tabs[6]:
+            tab_about(spec)
 
 
 if __name__ == "__main__":
