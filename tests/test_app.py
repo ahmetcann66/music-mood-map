@@ -29,6 +29,24 @@ class StreamlitAppTests(unittest.TestCase):
         self.assertEqual(app.session_state["dataset_switcher"], "sarap")
         self.assertGreaterEqual(len(app.tabs), 7)
 
+    def test_vehicle_dataset_uses_vehicle_labels_in_predictions_and_results(self):
+        app = AppTest.from_file(self.app_path, default_timeout=60)
+        app.session_state["active_dataset"] = "otomobil"
+        app.run()
+
+        self.assertFalse(app.exception)
+        prediction_messages = " ".join(str(element.value) for element in app.success)
+        self.assertIn("Araç kümesi", prediction_messages)
+        self.assertNotIn("Ruh hâli", prediction_messages)
+        self.assertTrue(
+            any("Araç kümesi adlarını düzenle" in expander.label for expander in app.expander)
+        )
+        self.assertTrue(
+            any({"Araç", "Ülke"}.issubset(set(frame.value.columns)) for frame in app.dataframe)
+        )
+        self.assertIn("playlist_otomobil_mpg", app.session_state)
+        self.assertIn("playlist_otomobil_horsepower", app.session_state)
+
     def test_csv_upload_controls_are_inside_the_upload_expander(self):
         app = AppTest.from_file(self.app_path, default_timeout=30)
         app.session_state["active_dataset"] = "muzik"
@@ -81,6 +99,16 @@ class StreamlitAppTests(unittest.TestCase):
                 app.session_state["active_dataset"] = spec.id
                 app.run()
                 self.assertFalse(app.exception)
+                if spec.id != "muzik":
+                    prediction_messages = " ".join(str(element.value) for element in app.success)
+                    self.assertIn(f"{spec.item_name} kümesi", prediction_messages)
+                    self.assertNotIn("Ruh hâli", prediction_messages)
+                    self.assertTrue(
+                        any(
+                            {spec.item_name, spec.group_name}.issubset(set(frame.value.columns))
+                            for frame in app.dataframe
+                        )
+                    )
 
 
 if __name__ == "__main__":

@@ -2,10 +2,12 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 import clustering as cl
 import data_utils as du
 import datasets
+import plots
 
 
 class RealDatasetTests(unittest.TestCase):
@@ -34,6 +36,23 @@ class RealDatasetTests(unittest.TestCase):
         self.assertTrue(np.isfinite(df[list(datasets.get_spec("sarap").features)].to_numpy()).all())
         self.assertEqual((df["quality"].min(), df["quality"].max()), (3, 8))
         self.assertTrue(title)
+
+    def test_automobile_map_target_marker_uses_vehicle_label(self):
+        frame = pd.DataFrame({"track_name": ["Test vehicle"], "artists": ["USA"]})
+        figure = plots.scatter_map(
+            frame,
+            np.array([[0.0, 0.0]]),
+            np.array([0]),
+            "K-means",
+            target_xy=(1.0, 1.0),
+            target_label="Yeni araç tahmini",
+            item_name="Araç",
+            group_name="Ülke",
+        )
+
+        marker = figure.data[-1]
+        self.assertEqual(marker.name, "Yeni araç tahmini")
+        self.assertIn("Yeni araç tahmini", marker.hovertemplate)
 
     def test_every_dataset_runs_kmeans_pipeline(self):
         for spec in datasets.DATASET_CATALOG:

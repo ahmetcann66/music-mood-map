@@ -1,4 +1,4 @@
-"""Ek özellikler: CSV yükleme, K-means Laboratuvarı, çalma listesi, radar, silhouette ve sıra dışı şarkılar."""
+"""Ek özellikler: CSV yükleme, K-means Laboratuvarı, hedef arama, radar ve aykırı kayıtlar."""
 
 from typing import Optional, Tuple
 import numpy as np
@@ -270,14 +270,16 @@ def render_playlist(
     df: pd.DataFrame,
     pca_coords: np.ndarray,
     labels: np.ndarray,
-    mood_names: dict,
+    cluster_names: dict,
     features: list,
     scaler,
     pca_model,
-    signature: str,
     target_features: tuple = ("energy", "valence"),
     feature_labels: Optional[dict] = None,
     target_title: str = "Ruh hâli çalma listesi",
+    dataset_id: str = "muzik",
+    item_name: str = "Kayıt",
+    group_name: str = "Grup",
 ):
     """Sekme: hedef özellik değerlerine en yakın kayıtları listeler ve CSV indirir."""
     feat1, feat2 = target_features
@@ -296,19 +298,34 @@ def render_playlist(
 
     lo1, hi1, step1 = slider_bounds(feat1)
     lo2, hi2, step2 = slider_bounds(feat2)
+    state_prefix = f"playlist_{dataset_id}"
     e1, e2, e3 = st.columns(3)
     with e1:
-        t1 = st.slider(labels_map.get(feat1, feat1), lo1, hi1, float(df[feat1].mean()), step1, key="pl_energy")
+        t1 = st.slider(
+            labels_map.get(feat1, feat1),
+            lo1,
+            hi1,
+            float(df[feat1].mean()),
+            step1,
+            key=f"{state_prefix}_{feat1}",
+        )
     with e2:
-        t2 = st.slider(labels_map.get(feat2, feat2), lo2, hi2, float(df[feat2].mean()), step2, key="pl_valence")
+        t2 = st.slider(
+            labels_map.get(feat2, feat2),
+            lo2,
+            hi2,
+            float(df[feat2].mean()),
+            step2,
+            key=f"{state_prefix}_{feat2}",
+        )
     with e3:
-        limit = st.slider("Liste uzunluğu", 10, 50, 15, key="pl_limit")
+        limit = st.slider("Liste uzunluğu", 10, 50, 15, key=f"{state_prefix}_limit")
 
     clusters = sorted(set(int(c) for c in labels))
     selected_clusters = st.multiselect(
         "Küme filtresi (boşsa tümü)", options=clusters,
-        format_func=lambda c: mood_names.get(c, f"Küme {c}"),
-        key="pl_clusters",
+        format_func=lambda c: cluster_names.get(c, f"Küme {c}"),
+        key=f"{state_prefix}_clusters",
     )
 
     mask = np.ones(len(df), dtype=bool) if not selected_clusters else np.isin(labels, selected_clusters)
@@ -323,9 +340,14 @@ def render_playlist(
     chosen = idx[top_local]
 
     result = df.iloc[chosen][["track_name", "artists"]].copy()
-    result.insert(2, "ruh hâli" if is_music else "küme", [mood_names.get(int(c), f"Küme {c}") for c in labels[chosen]])
-    result["enerji" if is_music else labels_map.get(feat1, feat1)] = df.iloc[chosen][feat1].round(3).tolist()
-    result["valence" if is_music else labels_map.get(feat2, feat2)] = df.iloc[chosen][feat2].round(3).tolist()
+    result = result.rename(columns={"track_name": item_name, "artists": group_name})
+    result.insert(
+        2,
+        "Ruh hâli" if is_music else f"{item_name} kümesi",
+        [cluster_names.get(int(c), f"Küme {c}") for c in labels[chosen]],
+    )
+    result[labels_map.get(feat1, feat1)] = df.iloc[chosen][feat1].round(3).tolist()
+    result[labels_map.get(feat2, feat2)] = df.iloc[chosen][feat2].round(3).tolist()
     result["uzaklık"] = np.round(dist[top_local], 3)
 
     vector = np.array(df[features].median().to_numpy(dtype=float), copy=True)
@@ -337,18 +359,19 @@ def render_playlist(
     st.plotly_chart(
         plots.scatter_map(
             df, pca_coords, labels, "Hedef",
-            mood_names=mood_names, highlight_idx=list(chosen),
+            cluster_names=cluster_names, highlight_idx=list(chosen),
             target_xy=target_xy, variance_ratio=None, height=430,
-        ), width="stretch", key="playlist_map",
+            item_name=item_name, group_name=group_name, target_label=f"Hedef {item_name.lower()}",
+        ), width="stretch", key=f"playlist_map_{dataset_id}",
     )
     st.dataframe(result, width="stretch", hide_index=True)
     csv_bytes = result.to_csv(index=False).encode("utf-8-sig")
     st.download_button(
         "⬇️ CSV indir",
         data=csv_bytes,
-        file_name="ruh_hali_calma_listesi.csv" if is_music else "hedefe_yakin_kayitlar.csv",
+        file_name="ruh_hali_calma_listesi.csv" if is_music else f"{dataset_id}_hedef_kayitlar.csv",
         mime="text/csv",
-        key="playlist_download",
+        key=f"playlist_download_{dataset_id}",
     )
 
 
@@ -361,7 +384,7 @@ def render_radar(
     df: pd.DataFrame,
     labels: np.ndarray,
     features: list,
-    mood_names: dict,
+    cluster_names: dict,
     feature_labels: Optional[dict] = None,
 ):
     """Harita sekmesi altı: kümelerin normalize ortalama özellik profilini radarla gösterir."""
@@ -377,7 +400,7 @@ def render_radar(
         plots.radar_plot(
             profile,
             features,
-            mood_names,
+            cluster_names,
             "overlay" if mode == "Hepsi üst üste" else "separate",
             feature_labels=feature_labels,
         ),
@@ -385,7 +408,7 @@ def render_radar(
     )
     chips = "".join(
         f'<span class="chip" style="border-color:{plots.cluster_color(int(c))}88">'
-        f'{mood_names.get(int(c), f"Küme {c}")}</span>'
+        f'{cluster_names.get(int(c), f"Küme {c}")}</span>'
         for c in profile["küme"].astype(int).tolist()
     )
     st.markdown(chips, unsafe_allow_html=True)
@@ -432,18 +455,30 @@ def render_best_k_finder(X: np.ndarray, algorithm: str):
         st.plotly_chart(plots.silhouette_k_plot({algorithm: valid}), width="stretch", key="best_k_chart")
 
 
-def render_outliers(df, X_scaled, labels, centers, pca_coords, algorithm, mood_names):
-    """Harita sekmesi altı: DBSCAN gürültülerini veya merkeze en uzak şarkıları gösterir."""
-    st.markdown('<div class="section-title">Sıra dışı şarkılar</div>', unsafe_allow_html=True)
-    table, note = cl.outlier_tracks(df, X_scaled, labels, centers, algorithm, n=10)
+def render_outliers(
+    df,
+    X_scaled,
+    labels,
+    centers,
+    pca_coords,
+    algorithm,
+    cluster_names,
+    item_name="Kayıt",
+    group_name="Grup",
+):
+    """Harita sekmesi altı: DBSCAN gürültülerini veya merkeze en uzak kayıtları gösterir."""
+    st.markdown('<div class="section-title">Sıra dışı kayıtlar</div>', unsafe_allow_html=True)
+    table, note = cl.outlier_tracks(
+        df, X_scaled, labels, centers, algorithm, n=10, item_name=item_name, group_name=group_name
+    )
     st.caption(note)
     if table.empty:
-        st.info("Gösterilecek sıra dışı şarkı bulunamadı.")
+        st.info("Gösterilecek sıra dışı kayıt bulunamadı.")
         return
     if "küme" in table.columns:
         table_display = table.copy()
         table_display["küme"] = [
-            mood_names.get(int(c), f"Küme {c}") if isinstance(c, (int, np.integer)) else c
+            cluster_names.get(int(c), f"Küme {c}") if isinstance(c, (int, np.integer)) else c
             for c in table_display["küme"]
         ]
     else:
@@ -453,6 +488,11 @@ def render_outliers(df, X_scaled, labels, centers, pca_coords, algorithm, mood_n
     st.plotly_chart(
         plots.scatter_map(
             df, pca_coords, labels, algorithm,
-            mood_names=mood_names, outlier_idx=highlighted, variance_ratio=None, height=420,
+            cluster_names=cluster_names,
+            outlier_idx=highlighted,
+            variance_ratio=None,
+            height=420,
+            item_name=item_name,
+            group_name=group_name,
         ), width="stretch", key="outliers_map",
     )

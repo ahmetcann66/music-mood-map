@@ -44,9 +44,9 @@ def prepare_classification(
         unique = np.unique(y_all)
 
     if len(unique) < 2:
-        return None, "Sınıflandırma için en az 2 küme ve her kümede en az 2 şarkı gerekir."
+        return None, "Sınıflandırma için en az 2 küme ve her kümede en az 2 kayıt gerekir."
     if len(indices) < 10:
-        return None, "Sınıflandırma için yeterli sayıda şarkı yok (en az 10 örnek gerekir)."
+        return None, "Sınıflandırma için yeterli sayıda kayıt yok (en az 10 örnek gerekir)."
 
     X_all = X[indices]
     test_count = int(np.ceil(len(indices) * test_size))
@@ -242,8 +242,8 @@ def decision_tree_figure(model, features: list, class_names: list, visual_depth:
     return fig
 
 
-def predict_new_song(model, values: np.ndarray, classes: np.ndarray) -> Tuple[int, np.ndarray]:
-    """Yeni şarkının özellik vektörüyle küme tahmini ve sınıf olasılıklarını döndürür."""
+def predict_new_record(model, values: np.ndarray, classes: np.ndarray) -> Tuple[int, np.ndarray]:
+    """Yeni kaydın özellik vektörüyle küme tahmini ve sınıf olasılıklarını döndürür."""
     x = values.reshape(1, -1)
     pred = int(model.predict(x)[0])
     if hasattr(model, "predict_proba"):

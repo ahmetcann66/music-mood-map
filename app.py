@@ -68,7 +68,7 @@ def render_header(source_label: str, is_demo: bool, spec=None) -> None:
     """Üst başlık ve veri kaynağı bilgisi."""
     title = spec.name if spec else "VeriAtlas"
     st.title(title)
-    st.caption(f"{spec.description if spec else 'Şarkıları ses özelliklerine göre kümele ve sınıflandır'} · Kaynak: **{source_label}** · Çevrimdışı")
+    st.caption(f"{spec.description if spec else 'Kayıtları seçili özelliklere göre kümele ve sınıflandır'} · Kaynak: **{source_label}** · Çevrimdışı")
     if is_demo:
         st.warning("Demo verisi kullanılıyor · `data/tracks.csv` ekle veya kenar çubuğundan CSV yükle.")
 
@@ -250,7 +250,7 @@ def clear_dataset_sensitive_state() -> None:
         st.session_state.pop(key, None)
     extras.reset_csv_upload_state()
     for key in list(st.session_state.keys()):
-        if key.startswith(("mood_overrides_", "map_view_", "map3d_", "dbscan_eps_", "dbscan_min_")):
+        if key.startswith(("mood_overrides_", "cluster_overrides_", "map_view_", "map3d_", "dbscan_eps_", "dbscan_min_")):
             st.session_state.pop(key, None)
 
 
@@ -360,41 +360,64 @@ def render_sidebar(
     return features, algorithm, params
 
 
-def get_mood_names(labels: np.ndarray, df: pd.DataFrame, features: list, signature: str, feature_labels=None) -> dict:
-    """Otomatik ruh hâli adlarını kullanıcı düzenlemeleriyle birleştirir."""
-    auto = cl.suggest_mood_names(labels, df, features, feature_labels)
-    key = f"mood_overrides_{signature}"
+def get_cluster_names(
+    labels: np.ndarray,
+    df: pd.DataFrame,
+    features: list,
+    signature: str,
+    spec,
+    feature_labels=None,
+) -> dict:
+    """Müzik kümelerine ruh hâli, diğer veri kümelerine alan adı verir."""
+    if spec.id == "muzik":
+        auto = cl.suggest_mood_names(labels, df, features, feature_labels)
+    else:
+        auto = {
+            int(cluster): (
+                "Aykırı kayıt" if cluster < 0 else f"{spec.item_name} kümesi {cluster}"
+            )
+            for cluster in sorted(set(int(value) for value in labels))
+        }
+    key = f"cluster_overrides_{signature}"
     overrides = st.session_state.get(key, {})
     return {**auto, **overrides}
 
 
-def render_mood_editor(labels: np.ndarray, mood_names: dict, signature: str) -> dict:
-    """Küme adlarını kullanıcının düzenlemesine izin verir."""
-    key = f"mood_overrides_{signature}"
+def render_cluster_name_editor(labels: np.ndarray, cluster_names: dict, signature: str, spec) -> dict:
+    """Küme adlarını kullanıcının veri alanına uygun biçimde düzenlemesine izin verir."""
+    spec = spec or datasets.get_spec("muzik")
+    key = f"cluster_overrides_{signature}"
     clusters = sorted(set(int(c) for c in labels))
-    with st.expander("🏷️ Küme ruh hâli adlarını düzenle", expanded=False):
-        st.caption("Otomatik öneriler enerji, neşe ve akustiklik ortalamalarına göre üretilir.")
+    title = "Küme ruh hâli adlarını düzenle" if spec.id == "muzik" else f"{spec.item_name} kümesi adlarını düzenle"
+    caption = (
+        "Otomatik öneriler enerji, neşe ve akustiklik ortalamalarına göre üretilir."
+        if spec.id == "muzik"
+        else f"Etiketler, seçili {spec.item_name.lower()} özelliklerine göre oluşturulur."
+    )
+    with st.expander(f"🏷️ {title}", expanded=False):
+        st.caption(caption)
         cols = st.columns(2)
         edits = {}
         for i, c in enumerate(clusters):
             with cols[i % 2]:
                 label = "Gürültü (aykırı)" if c < 0 else f"Küme {c}"
-                edits[c] = st.text_input(label, value=mood_names.get(c, label), key=f"{key}_{c}")
+                edits[c] = st.text_input(label, value=cluster_names.get(c, label), key=f"{key}_{c}")
         if st.button("Otomatik adlara dön", key=f"reset_{key}"):
             st.session_state.pop(key, None)
             st.rerun()
         else:
             st.session_state[key] = edits
-    return {**mood_names, **st.session_state.get(key, {})}
+    return {**cluster_names, **st.session_state.get(key, {})}
 
 
 def render_record_cards(
     df: pd.DataFrame,
     features: list,
     labels: np.ndarray,
-    mood_names: dict,
+    cluster_names: dict,
     feature_labels: dict,
     item_name: str,
+    group_name: str,
 ) -> None:
     """Aktif veri setinde bulunan gerçek alanlarla küçük kartlar gösterir."""
     st.markdown(f'<div class="section-title">{item_name} kartları</div>', unsafe_allow_html=True)
@@ -404,7 +427,7 @@ def render_record_cards(
     for i, row in sample.iterrows():
         title = str(row.get("track_name", f"{item_name} {i + 1}"))
         sub = str(row.get("artists", ""))
-        segment = mood_names.get(int(labels[i]), f"Küme {int(labels[i])}")
+        segment = cluster_names.get(int(labels[i]), f"Küme {int(labels[i])}")
         values = []
         for feature in features[:4]:
             if feature not in df.columns:
@@ -424,7 +447,7 @@ def render_record_cards(
         cards.append(
             f'<div class="record-card">'
             f'<div class="record-card-title">{title}</div>'
-            f'<div class="record-card-sub">{sub} · {segment}</div>'
+            f'<div class="record-card-sub">{group_name}: {sub} · {segment}</div>'
             f'{"".join(values)}'
             f'</div>'
         )
@@ -441,14 +464,15 @@ def tab_map(
     variance_ratio,
     result,
     algorithm,
-    mood_names,
+    cluster_names,
     features,
     signature,
     feature_labels=None,
     item_name="Kayıt",
     group_name="Grup",
+    spec=None,
 ):
-    """Sekme 1: etkileşimli PCA haritası, aidiyet, benzer şarkılar, radar, silhouette ve sıra dışı şarkılar."""
+    """Sekme 1: etkileşimli PCA haritası, aidiyet, benzer kayıtlar, radar ve aykırı değerler."""
     labels = result["labels"]
     centers = result["centers"]
     pca_model = du.fit_pca(X, 2)
@@ -479,8 +503,9 @@ def tab_map(
                 df, pca_coords, labels, algorithm,
                 centers_2d=centers_2d,
                 probabilities=result["probabilities"],
-                mood_names=mood_names,
+                cluster_names=cluster_names,
                 target_xy=st.session_state.get("new_song_pca"),
+                target_label=f"Yeni {item_name.lower()} tahmini",
                 variance_ratio=variance_ratio,
                 item_name=item_name,
                 group_name=group_name,
@@ -541,7 +566,7 @@ def tab_map(
                 plots.scatter_3d_map(
                     plot_df,
                     plot_labels,
-                    mood_names,
+                    cluster_names,
                     x_col,
                     y_col,
                     z_col,
@@ -561,42 +586,46 @@ def tab_map(
         chosen = st.selectbox(f"{item_name} seçin", options=range(len(df)), format_func=lambda i: options[i], index=0)
         probs = result["probabilities"]
         if algorithm == "GMM" and probs is not None:
-            st.plotly_chart(plots.membership_bar(probs[chosen], mood_names, "GMM", chosen), width="stretch", key="membership_gmm")
+            st.plotly_chart(plots.membership_bar(probs[chosen], cluster_names, "GMM", chosen), width="stretch", key="membership_gmm")
             st.caption("GMM: yumuşak atama (olasılık) · K-means: tek kümeye %100 atama.")
         elif algorithm == "K-means":
             hard = np.zeros(result["n_clusters"])
             hard[int(labels[chosen])] = 1.0
-            st.plotly_chart(plots.membership_bar(hard, mood_names, "K-means", chosen), width="stretch", key="membership_kmeans")
+            st.plotly_chart(plots.membership_bar(hard, cluster_names, "K-means", chosen), width="stretch", key="membership_kmeans")
             st.caption("K-means: katı atama · GMM: birden fazla kümeye olasılıklı atama.")
         else:
-            st.info(f"{mood_names.get(int(labels[chosen]), f'Küme {int(labels[chosen])}')} · katı atama (olasılık yok).")
+            st.info(f"{cluster_names.get(int(labels[chosen]), f'Küme {int(labels[chosen])}')} · katı atama (olasılık yok).")
 
     with right:
         st.markdown(f'<div class="section-title">Benzer {item_name.lower()}ler</div>', unsafe_allow_html=True)
         st.caption(f"Ölçeklenmiş özellik uzayında en yakın 5 {item_name.lower()}")
-        st.dataframe(cl.nearest_tracks(df, X, chosen, 5), width="stretch", hide_index=True)
+        similar = cl.nearest_tracks(df, X, chosen, 5, item_name, group_name)
+        st.dataframe(similar, width="stretch", hide_index=True)
 
     render_record_cards(
         df,
         features,
         labels,
-        mood_names,
+        cluster_names,
         feature_labels or {},
         item_name,
+        group_name,
     )
 
-    render_mood_editor(labels, mood_names, signature)
+    render_cluster_name_editor(labels, cluster_names, signature, spec)
 
     st.divider()
     st.markdown('<div class="section-title">Ek analizler</div>', unsafe_allow_html=True)
     rcol, ocol = st.columns([1.25, 1])
     with rcol:
         extras.render_radar(
-            df, labels, features, mood_names,
+            df, labels, features, cluster_names,
             feature_labels=feature_labels,
         )
     with ocol:
-        extras.render_outliers(df, X, labels, centers, pca_coords, algorithm, mood_names)
+        extras.render_outliers(
+            df, X, labels, centers, pca_coords, algorithm, cluster_names, item_name, group_name
+        )
     extras.render_best_k_finder(X, algorithm)
 
 
@@ -645,7 +674,7 @@ def tab_comparison(df, X, pca_coords, params, algorithm, max_hier_rows):
     st.dataframe(table.round(3), width="stretch", hide_index=True)
 
     st.markdown('<div class="section-title">Hierarchical · Dendrogram</div>', unsafe_allow_html=True)
-    st.caption("100 şarkı örneğinde kümelerin birleşme ağacı; kesikli çizgi küme sayısını gösterir.")
+    st.caption("100 kayıt örneğinde kümelerin birleşme ağacı; kesikli çizgi küme sayısını gösterir.")
     n_sub = min(MAX_DENDROGRAM_ROWS, len(df))
     idx = np.sort(np.random.default_rng(RANDOM_STATE).choice(len(df), size=n_sub, replace=False))
     n_clusters_dendro = min(results["Hierarchical"]["n_clusters"], n_sub)
@@ -654,8 +683,8 @@ def tab_comparison(df, X, pca_coords, params, algorithm, max_hier_rows):
     ), width="stretch")
 
 
-def tab_classification(df, X, labels, features, mood_names, algorithm, scaler, feature_labels=None):
-    """Sekme 3: dört sınıflandırıcı, metrikler, karar ağacı ve yeni şarkı tahmini."""
+def tab_classification(df, X, labels, features, cluster_names, algorithm, scaler, spec, feature_labels=None):
+    """Sekme 3: dört sınıflandırıcı, metrikler, karar ağacı ve yeni kayıt tahmini."""
     c1, c2 = st.columns([1, 2])
     with c1:
         test_size = st.slider("Test oranı", 0.10, 0.40, 0.20, 0.05)
@@ -669,7 +698,7 @@ def tab_classification(df, X, labels, features, mood_names, algorithm, scaler, f
     if msg:
         st.info(msg)
     classes = prep["classes"]
-    class_names = [mood_names.get(int(c), f"Küme {c}") for c in classes]
+    class_names = [cluster_names.get(int(c), f"Küme {c}") for c in classes]
 
     with st.spinner("Sınıflandırıcılar eğitiliyor..."):
         models = cf.train_models(prep["X_train"], prep["y_train"], tree_depth=tree_depth)
@@ -721,23 +750,24 @@ def tab_classification(df, X, labels, features, mood_names, algorithm, scaler, f
                 values.append(st.slider((feature_labels or FEATURE_LABELS).get(feat, feat), lo, hi, default, step))
 
         scaled_values = scaler.transform(np.array(values, dtype=float).reshape(1, -1))[0]
-        pred, probs = cf.predict_new_song(models[model_name], scaled_values, classes)
+        pred, probs = cf.predict_new_record(models[model_name], scaled_values, classes)
         new_vector = scaled_values.reshape(1, -1)
         st.session_state["new_song_pca"] = tuple(du.fit_pca(X, 2).transform(new_vector)[0].tolist())
 
         pcol1, pcol2 = st.columns([0.9, 1.3])
         with pcol1:
-            st.success(f"**Tahmin:** {mood_names.get(int(pred), f'Küme {int(pred)}')} · {model_name}")
-            st.caption("Harita sekmesinde ★ ile işaretlenir.")
+            st.success(f"**Tahmin:** {cluster_names.get(int(pred), f'Küme {int(pred)}')} · {model_name}")
+            st.caption("Tahmin, harita sekmesinde ★ ile gösterilir.")
         with pcol2:
             prob_df = pd.DataFrame({
-                "Ruh hâli": [mood_names.get(int(c), f"Küme {c}") for c in classes],
+                ("Ruh hâli" if spec.id == "muzik" else f"{spec.item_name} kümesi"): class_names,
                 "Olasılık": probs,
                 "Küme": classes,
             }).sort_values("Olasılık", ascending=False)
+            class_label = "Ruh hâli" if spec.id == "muzik" else f"{spec.item_name} kümesi"
             fig = plots.theme_fig(
                 go.Figure(go.Bar(
-                    x=prob_df["Olasılık"] * 100, y=prob_df["Ruh hâli"], orientation="h",
+                    x=prob_df["Olasılık"] * 100, y=prob_df[class_label], orientation="h",
                     marker=dict(color=[plots.cluster_color(int(c)) for c in prob_df["Küme"]]),
                     text=[f"%{v * 100:.1f}" for v in prob_df["Olasılık"]],
                     textposition="outside",
@@ -851,7 +881,7 @@ def tab_about(spec=None):
         ("Derinlik grafiği (eğitim / test)", "Overfitting ve Underfitting"),
         ("GridSearchCV + çapraz doğrulama", "Hyperparameter Tuning"),
         ("K-means Laboratuvarı", "K-means: iteratif çalışma, centroid temelli"),
-        ("Sıra dışı şarkılar", "DBSCAN: gürültü ve aykırı değer tespiti"),
+        ("Sıra dışı kayıtlar", "DBSCAN: gürültü ve aykırı değer tespiti"),
         ("Radar grafiği ve çalma listesi", "Kümelemenin kullanım alanları: segmentasyon"),
         ("Silhouette skoru ve en iyi K", "Ders dışı ek: kümeleme sonucunu ölçme"),
     ], columns=["Uygulamadaki özellik", "Ders konusu"]), width="stretch", hide_index=True)
@@ -944,7 +974,7 @@ def main():
         kept_pct = (len(clean_df) / len(raw_df) * 100.0) if len(raw_df) else 0.0
         st.caption(f"Temizleme sonrası %{kept_pct:.1f} veri analize dahil edildi.")
     if len(clean_df) < 10:
-        st.error("Temizleme sonrası yeterli şarkı kalmadı. Farklı bir CSV veya özellik seçin.")
+        st.error("Temizleme sonrası yeterli kayıt kalmadı. Farklı bir CSV veya özellik seçin.")
         st.stop()
 
     df = du.sample_rows(clean_df, MAX_MAIN_ROWS)
@@ -962,7 +992,7 @@ def main():
     param_sig = tuple(sorted(params.items()))
     result = cached_clustering(X, algorithm, param_sig, MAX_HIERARCHICAL_ROWS)
     signature = f"{source_label}|{algorithm}|{param_sig}|{tuple(features)}"
-    mood_names = get_mood_names(result["labels"], df, features, signature, feature_labels)
+    cluster_names = get_cluster_names(result["labels"], df, features, signature, spec, feature_labels)
 
     tabs = st.tabs([
         "🗺️ Harita",
@@ -976,13 +1006,13 @@ def main():
     with tabs[0]:
         tab_map(
             df, X, pca_coords, variance_ratio, result, algorithm,
-            mood_names, features, signature, feature_labels, spec.item_name, spec.group_name,
+            cluster_names, features, signature, feature_labels, spec.item_name, spec.group_name, spec,
         )
     with tabs[1]:
         tab_comparison(df, X, pca_coords, params, algorithm, MAX_HIERARCHICAL_ROWS)
     with tabs[2]:
         tab_classification(
-            df, X, result["labels"], features, mood_names, algorithm, scaler, feature_labels
+            df, X, result["labels"], features, cluster_names, algorithm, scaler, spec, feature_labels
         )
     with tabs[3]:
         tab_improvement(df, X, result["labels"], features)
@@ -990,11 +1020,14 @@ def main():
         extras.render_kmeans_lab(df, pca_coords, variance_ratio, signature)
     with tabs[5]:
         extras.render_playlist(
-            df, pca_coords, result["labels"], mood_names, features, scaler,
-            du.fit_pca(X, 2), signature,
+            df, pca_coords, result["labels"], cluster_names, features, scaler,
+            du.fit_pca(X, 2),
             target_features=target_features,
             feature_labels=feature_labels,
             target_title=target_title,
+            dataset_id=spec.id,
+            item_name=spec.item_name,
+            group_name=spec.group_name,
         )
     with tabs[6]:
         tab_about(spec)

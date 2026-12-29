@@ -57,8 +57,8 @@ def run_hierarchical(
         labels[outside] = np.argmin(distances, axis=1)
 
     note = (
-        f"Hierarchical kümeleme en fazla {max_rows} şarkı üzerinde hesaplandı; "
-        f"kalan {len(outside)} şarkı en yakın küme merkezine atandı."
+        f"Hierarchical kümeleme en fazla {max_rows} kayıt üzerinde hesaplandı; "
+        f"kalan {len(outside)} kayıt en yakın küme merkezine atandı."
         if len(outside)
         else ""
     )
@@ -243,12 +243,20 @@ def suggest_mood_names(labels: np.ndarray, df: pd.DataFrame, features: list,
     return names
 
 
-def nearest_tracks(df: pd.DataFrame, X_scaled: np.ndarray, row_idx: int, n: int = 5) -> pd.DataFrame:
-    """Ölçeklenmiş özellik uzayında öklid uzaklığına göre en yakın şarkıları bulur."""
+def nearest_tracks(
+    df: pd.DataFrame,
+    X_scaled: np.ndarray,
+    row_idx: int,
+    n: int = 5,
+    item_name: str = "Kayıt",
+    group_name: str = "Grup",
+) -> pd.DataFrame:
+    """Ölçeklenmiş özellik uzayında öklid uzaklığına göre en yakın kayıtları bulur."""
     distances = np.linalg.norm(X_scaled - X_scaled[row_idx], axis=1)
     order = np.argsort(distances)
     order = [i for i in order if i != row_idx][:n]
     result = df.iloc[order][["track_name", "artists"]].copy()
+    result = result.rename(columns={"track_name": item_name, "artists": group_name})
     result.insert(0, "uzaklık", np.round(distances[order], 3))
     return result.reset_index(drop=True)
 
@@ -260,14 +268,18 @@ def outlier_tracks(
     centers: Optional[np.ndarray],
     algorithm: str,
     n: int = 10,
+    item_name: str = "Kayıt",
+    group_name: str = "Grup",
 ) -> Tuple[pd.DataFrame, str]:
-    """Küme merkezine en uzak şarkıları veya DBSCAN gürültülerini listeler."""
+    """Küme merkezine en uzak kayıtları veya DBSCAN gürültülerini listeler."""
+    columns = [item_name, group_name, "küme", "uzaklık"]
     if algorithm == "DBSCAN":
         noise_mask = labels == -1
         if not noise_mask.any():
-            return pd.DataFrame(columns=["track_name", "artists", "küme", "uzaklık"]), \
-                "DBSCAN bu parametrelerde gürültü şarkısı bulamadı. eps değerini küçültmeyi deneyin."
+            return pd.DataFrame(columns=columns), \
+                "DBSCAN bu parametrelerde gürültülü kayıt bulamadı. eps değerini küçültmeyi deneyin."
         subset = df.loc[noise_mask, ["track_name", "artists"]].copy()
+        subset = subset.rename(columns={"track_name": item_name, "artists": group_name})
         if centers is not None and len(centers):
             dist = np.linalg.norm(X_scaled[noise_mask][:, None, :] - centers[None, :, :], axis=2).min(axis=1)
         else:
@@ -278,7 +290,7 @@ def outlier_tracks(
         return subset, "DBSCAN gürültüyü doğrudan aykırı değer olarak ayırır."
 
     if centers is None or len(centers) == 0:
-        return pd.DataFrame(columns=["track_name", "artists", "küme", "uzaklık"]), \
+        return pd.DataFrame(columns=columns), \
             "Küme merkezi hesaplanamadı."
 
     valid = labels >= 0
@@ -291,9 +303,10 @@ def outlier_tracks(
     dist[~valid] = -1
     order = np.argsort(dist)[::-1][:n]
     result = df.iloc[order][["track_name", "artists"]].copy()
+    result = result.rename(columns={"track_name": item_name, "artists": group_name})
     result.insert(2, "küme", labels[order])
     result.insert(3, "uzaklık", np.round(dist[order], 3))
-    return result, "Her şarkının kendi küme merkezine uzaklığına göre en sıra dışı şarkılar listelenir."
+    return result, "Her kaydın kendi küme merkezine uzaklığına göre en sıra dışı kayıtlar listelenir."
 
 
 def cluster_profiles(df: pd.DataFrame, labels: np.ndarray, features: list) -> pd.DataFrame:

@@ -45,23 +45,23 @@ def cluster_color(label: int) -> str:
 def _hover_text(
     df: pd.DataFrame,
     labels: np.ndarray,
-    mood_names: dict,
+    cluster_names: dict,
     probabilities=None,
-    group_name: str = "Sanatçı",
+    group_name: str = "Grup",
 ) -> list:
     """Noktalar için zengin hover metni üretir."""
     texts = []
     for i in range(len(df)):
         label = int(labels[i]) if labels is not None and labels[i] is not None else -1
-        mood = mood_names.get(label, "Atanmadı") if mood_names else f"Küme {label}"
+        cluster_name = cluster_names.get(label, "Atanmadı") if cluster_names else f"Küme {label}"
         parts = [
             f"<b>{df['track_name'].iloc[i]}</b>",
             f"{group_name}: {df['artists'].iloc[i]}",
-            f"Küme: {label if label >= 0 else 'Gürültü'} — {mood}",
+            f"Küme: {label if label >= 0 else 'Gürültü'} — {cluster_name}",
         ]
         if probabilities is not None:
             top = np.argsort(probabilities[i])[::-1][:3]
-            bits = [f"{mood_names.get(int(c), f'Küme {c}')}: %{probabilities[i, c] * 100:.0f}" for c in top]
+            bits = [f"{cluster_names.get(int(c), f'Küme {c}')}: %{probabilities[i, c] * 100:.0f}" for c in top]
             parts.append("Aidiyet: " + ", ".join(bits))
         texts.append("<br>".join(parts))
     return texts
@@ -74,22 +74,23 @@ def scatter_map(
     algorithm: str,
     centers_2d: Optional[np.ndarray] = None,
     probabilities: Optional[np.ndarray] = None,
-    mood_names: Optional[dict] = None,
+    cluster_names: Optional[dict] = None,
     highlight_idx: Optional[list] = None,
     outlier_idx: Optional[list] = None,
     target_xy: Optional[tuple] = None,
+    target_label: Optional[str] = None,
     variance_ratio: Optional[float] = None,
     height: int = 560,
-    item_name: str = "Şarkı",
-    group_name: str = "Sanatçı",
+    item_name: str = "Kayıt",
+    group_name: str = "Grup",
 ) -> go.Figure:
     """PCA haritasını kümeler, merkezler ve vurgularla çizer."""
     fig = go.Figure()
-    mood_names = mood_names or {}
+    cluster_names = cluster_names or {}
     hover = _hover_text(
         df,
         labels,
-        mood_names,
+        cluster_names,
         probabilities if algorithm == "GMM" else None,
         group_name=group_name,
     )
@@ -104,7 +105,7 @@ def scatter_map(
     else:
         for label in sorted(set(int(c) for c in labels_arr)):
             mask = labels_arr == label
-            name = "Gürültü (aykırı)" if label < 0 else mood_names.get(label, f"Küme {label}")
+            name = "Gürültü (aykırı)" if label < 0 else cluster_names.get(label, f"Küme {label}")
             fig.add_trace(go.Scattergl(
                 x=pca_coords[mask, 0], y=pca_coords[mask, 1], mode="markers",
                 marker=dict(
@@ -131,7 +132,7 @@ def scatter_map(
             x=pca_coords[idx, 0], y=pca_coords[idx, 1], mode="markers",
             marker=dict(size=23, color="rgba(0,0,0,0)", line=dict(color="#FDE047", width=2.4)),
             text=[hover[i] for i in idx], hovertemplate="%{text}<extra></extra>",
-            name="Sıra dışı şarkı", showlegend=True,
+            name="Sıra dışı kayıt", showlegend=True,
         ))
 
     if highlight_idx:
@@ -144,10 +145,11 @@ def scatter_map(
         ))
 
     if target_xy is not None:
+        target_name = target_label or f"Hedef {item_name.lower()}"
         fig.add_trace(go.Scatter(
             x=[target_xy[0]], y=[target_xy[1]], mode="markers",
             marker=dict(symbol="star", size=24, color="#FDE047", line=dict(color="#0B1120", width=1.5)),
-            name="Hedef / yeni şarkı", hovertemplate="Hedef ruh hâli<extra></extra>",
+            name=target_name, hovertemplate=f"{target_name}<extra></extra>",
         ))
 
     x_title = "PCA 1"
@@ -168,7 +170,7 @@ def scatter_map(
 def scatter_3d_map(
     df: pd.DataFrame,
     labels: Optional[np.ndarray],
-    mood_names: Optional[dict],
+    cluster_names: Optional[dict],
     x_col: str,
     y_col: str,
     z_col: str,
@@ -180,7 +182,7 @@ def scatter_3d_map(
     fig = go.Figure()
     labels_arr = None if labels is None else np.asarray(labels)
     labels_map = feature_labels or {}
-    names = mood_names or {}
+    names = cluster_names or {}
 
     if labels_arr is None:
         fig.add_trace(go.Scatter3d(
@@ -244,14 +246,14 @@ def scatter_3d_map(
 
 def membership_bar(
     probabilities: np.ndarray,
-    mood_names: dict,
+    cluster_names: dict,
     algorithm: str,
     row_index: int,
 ) -> go.Figure:
-    """Seçili şarkının küme aidiyet yüzdelerini yatay bar olarak çizer."""
+    """Seçili kaydın küme aidiyet yüzdelerini yatay bar olarak çizer."""
     n = len(probabilities)
     values = probabilities * 100
-    names = [mood_names.get(c, f"Küme {c}") for c in range(n)]
+    names = [cluster_names.get(c, f"Küme {c}") for c in range(n)]
     order = np.argsort(values)[::-1]
     colors = [cluster_color(c) for c in order]
     fig = go.Figure(go.Bar(
@@ -372,7 +374,7 @@ def feature_importance_bar(importance_df: pd.DataFrame, feature_labels: dict) ->
 def radar_plot(
     profile_df: pd.DataFrame,
     features: list,
-    mood_names: dict,
+    cluster_names: dict,
     mode: str = "overlay",
     feature_labels: Optional[dict] = None,
 ) -> go.Figure:
@@ -387,10 +389,10 @@ def radar_plot(
             values = profile_df.loc[profile_df["küme"] == c, features].iloc[0].tolist()
             fig.add_trace(go.Scatterpolar(
                 r=values + [values[0]], theta=theta, fill="toself",
-                name=mood_names.get(c, f"Küme {c}"),
+                name=cluster_names.get(c, f"Küme {c}"),
                 line=dict(color=cluster_color(c), width=2.2),
                 fillcolor=_hex_alpha(cluster_color(c), 0.14),
-                hovertemplate="%{theta}: %{r:.2f}<extra>" + mood_names.get(c, f"Küme {c}") + "</extra>",
+                hovertemplate="%{theta}: %{r:.2f}<extra>" + cluster_names.get(c, f"Küme {c}") + "</extra>",
             ))
         fig.update_layout(title=dict(text="<b>Küme profili radar grafiği</b> · hepsi üst üste", font=dict(size=13), x=0.01))
         fig.update_polars(
@@ -403,14 +405,14 @@ def radar_plot(
     cols = min(3, len(clusters))
     rows = int(np.ceil(len(clusters) / cols))
     fig = make_subplots(rows=rows, cols=cols, specs=[[{"type": "polar"}] * cols for _ in range(rows)],
-                        subplot_titles=[mood_names.get(c, f"Küme {c}") for c in clusters],
+                        subplot_titles=[cluster_names.get(c, f"Küme {c}") for c in clusters],
                         horizontal_spacing=0.12, vertical_spacing=0.18)
     for idx, c in enumerate(clusters):
         r, col = idx // cols + 1, idx % cols + 1
         values = profile_df.loc[profile_df["küme"] == c, features].iloc[0].tolist()
         fig.add_trace(go.Scatterpolar(
             r=values + [values[0]], theta=theta, fill="toself",
-            name=mood_names.get(c, f"Küme {c}"),
+            name=cluster_names.get(c, f"Küme {c}"),
             line=dict(color=cluster_color(c), width=2.2),
             fillcolor=_hex_alpha(cluster_color(c), 0.18),
             showlegend=False, hovertemplate="%{theta}: %{r:.2f}<extra></extra>",
@@ -473,7 +475,7 @@ def line_plot(
 
 
 def dendrogram_figure(X_subset: np.ndarray, labels_subset: pd.Series, n_clusters: int, linkage_method: str):
-    """En fazla 100 şarkılık örnek için koyu temalı dendrogram çizer."""
+    """En fazla 100 kayıtlık örnek için koyu temalı dendrogram çizer."""
     Z = scipy_linkage(X_subset, method=linkage_method)
     cut = Z[-(n_clusters - 1), 2] if n_clusters > 1 and len(Z) >= n_clusters - 1 else None
     fig, ax = plt.subplots(figsize=(13, 4.6), facecolor="#111C31")
