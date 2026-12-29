@@ -124,8 +124,7 @@ APP_CSS = f"""
   .stMetric {{ background: {THEME['surface']}; border: 1px solid {THEME['border']}; border-radius: 14px; padding: 14px 16px; }}
   .stMetric label {{ color: {THEME['muted']} !important; font-size: .82rem; }}
   .stMetric [data-testid="stMetricValue"] {{ color: {THEME['text']} !important; font-size: 1.55rem; font-weight: 700; }}
-  .stApp [data-testid="stHeading"] h1 {{ color: #7DD3FC; font-size: 2.05rem; font-weight: 800;
-      line-height: 1.3; letter-spacing: -.02em; padding: .05em 0; }}
+  .stApp [data-testid="stHeading"] h1 {{ color: #7DD3FC; }}
   .mood-sub {{ color: {THEME['muted']}; font-size: .95rem; margin-bottom: 1.2rem; }}
   .section-card {{ background: {THEME['surface']}; border: 1px solid {THEME['border']};
       border-radius: 16px; padding: 18px 20px; margin: .6rem 0 1rem; }}
@@ -161,7 +160,6 @@ APP_CSS = f"""
   .record-grid a, .ds-card a {{ color: {THEME['accent']}; text-decoration: none; }}
   @media (max-width: 768px) {{
     .block-container {{ padding: .8rem .65rem 2rem; }}
-    .stApp [data-testid="stHeading"] h1 {{ font-size: 1.55rem; }}
     .stTabs [data-baseweb="tab"] {{ padding: 8px 10px; font-size: .82rem; }}
     .ds-card {{ padding: 13px; }}
     .record-grid {{ grid-template-columns: 1fr; }}
