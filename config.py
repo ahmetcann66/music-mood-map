@@ -124,9 +124,8 @@ APP_CSS = f"""
   .stMetric {{ background: {THEME['surface']}; border: 1px solid {THEME['border']}; border-radius: 14px; padding: 14px 16px; }}
   .stMetric label {{ color: {THEME['muted']} !important; font-size: .82rem; }}
   .stMetric [data-testid="stMetricValue"] {{ color: {THEME['text']} !important; font-size: 1.55rem; font-weight: 700; }}
-  .mood-title {{ font-size: 2.05rem; font-weight: 800; letter-spacing: -.02em;
-      background: linear-gradient(90deg, #7DD3FC 0%, #C4B5FD 55%, #F9A8D4 100%);
-      -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: .15rem; }}
+  .mood-title {{ display: block; font-size: 2.05rem; font-weight: 800; line-height: 1.3;
+      letter-spacing: -.02em; color: #7DD3FC; padding: .05em 0; margin-bottom: .15rem; }}
   .mood-sub {{ color: {THEME['muted']}; font-size: .95rem; margin-bottom: 1.2rem; }}
   .section-card {{ background: {THEME['surface']}; border: 1px solid {THEME['border']};
       border-radius: 16px; padding: 18px 20px; margin: .6rem 0 1rem; }}
