@@ -846,8 +846,8 @@ def tab_about(spec=None):
 
 
 def render_dataset_landing():
-    st.markdown('<div class="mood-title">Veri alanını seç</div>', unsafe_allow_html=True)
-    st.caption("10 veri setinden birini seç; harita, kümeleme ve sınıflandırma alanına göre değişsin.")
+    st.markdown('<div class="mood-title">VeriAtlas</div>', unsafe_allow_html=True)
+    st.caption("İncelemek istediğin veri alanını seç; harita, kümeleme ve sınıflandırma seçimine göre değişsin.")
 
     for row_start in range(0, len(datasets.DATASET_CATALOG), 2):
         cols = st.columns(2)
