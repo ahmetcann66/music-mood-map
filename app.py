@@ -259,11 +259,13 @@ def render_sidebar(
     )
     dataset_options = {spec.id: f"{spec.icon} {spec.name}" for spec in datasets.DATASET_CATALOG}
     active_id = st.session_state.get("active_dataset", "muzik")
+    if "dataset_switcher" not in st.session_state:
+        st.session_state["dataset_switcher"] = active_id
     selected_id = st.sidebar.selectbox(
         "Veri seti",
         options=list(dataset_options),
         format_func=lambda dataset_id: dataset_options[dataset_id],
-        index=list(dataset_options).index(active_id),
+        index=None,
         key="dataset_switcher",
     )
     if selected_id != active_id:
@@ -889,6 +891,7 @@ def render_dataset_landing():
                 )
                 if st.button("Keşfet", key=f"open_dataset_{spec.id}", width="stretch"):
                     st.session_state["active_dataset"] = spec.id
+                    st.session_state["dataset_switcher"] = spec.id
                     clear_dataset_sensitive_state()
                     st.rerun()
 

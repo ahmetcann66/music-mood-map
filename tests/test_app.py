@@ -32,6 +32,23 @@ class StreamlitAppTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertGreaterEqual(len(app.tabs), 7)
 
+    def test_selecting_another_dataset_from_landing_updates_sidebar_selection(self):
+        app = AppTest.from_file(self.app_path, default_timeout=30).run()
+        first_spec, second_spec = datasets.DATASET_CATALOG[:2]
+
+        first_button = next(button for button in app.button if button.key == f"open_dataset_{first_spec.id}")
+        first_button.click().run()
+        self.assertEqual(app.session_state["active_dataset"], first_spec.id)
+
+        back_button = next(button for button in app.button if button.key == "back_to_dataset_landing")
+        back_button.click().run()
+        second_button = next(button for button in app.button if button.key == f"open_dataset_{second_spec.id}")
+        second_button.click().run()
+
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state["active_dataset"], second_spec.id)
+        self.assertEqual(app.session_state["dataset_switcher"], second_spec.id)
+
     def test_all_dataset_switches_open_without_exception(self):
         for spec in datasets.DATASET_CATALOG:
             with self.subTest(dataset=spec.id):
