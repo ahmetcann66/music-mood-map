@@ -67,7 +67,7 @@ def cached_grid_search(X_train: np.ndarray, y_train: np.ndarray, X_test: np.ndar
 def render_header(source_label: str, is_demo: bool, spec=None) -> None:
     """Üst başlık ve veri kaynağı bilgisi."""
     title = spec.name if spec else "VeriAtlas"
-    st.markdown(f'<div class="mood-title">{title}</div>', unsafe_allow_html=True)
+    st.title(title)
     st.caption(f"{spec.description if spec else 'Şarkıları ses özelliklerine göre kümele ve sınıflandır'} · Kaynak: **{source_label}** · Çevrimdışı")
     if is_demo:
         st.warning("Demo verisi kullanılıyor · `data/tracks.csv` ekle veya kenar çubuğundan CSV yükle.")
@@ -846,7 +846,7 @@ def tab_about(spec=None):
 
 
 def render_dataset_landing():
-    st.markdown('<div class="mood-title">VeriAtlas</div>', unsafe_allow_html=True)
+    st.title("VeriAtlas")
     st.caption("İncelemek istediğin veri alanını seç; harita, kümeleme ve sınıflandırma seçimine göre değişsin.")
 
     for row_start in range(0, len(datasets.DATASET_CATALOG), 2):
