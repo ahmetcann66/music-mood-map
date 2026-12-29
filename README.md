@@ -1,8 +1,56 @@
 # Müzik Ruh Hâli Haritası (Music Mood Map)
 
+## Veri Keşif Platformu
+
+Uygulama ilk ekranda 10 veri alanı sunar: müzik, otomobil, spor, finans,
+gayrimenkul, film, e-ticaret, sağlık ve yaşam, hava ve teknoloji.
+
+Her veri alanı kendi özellik adları, hedef alanları ve açıklayıcı başlığıyla
+kümeleme, sınıflandırma, PCA haritası ve hedef arama sekmelerine bağlanır.
+Aktif veri alanı değiştiğinde eski grafiklerin ve oturum seçimlerinin
+yeni veriye sızması önlenir.
+
+Her aktif veri alanında gerçek sütunlardan türeyen değer kartları, 2B PCA
+haritası ve kullanıcı tarafından seçilen 3 eksenli 3B Plotly evreni bulunur.
+
+`Müzik Ruh Hâli` yerel `tracks.csv`/`tracks_demo.csv` verisini kullanabilir.
+
+İlk sürümde on veri setinin gerçek CSV örnekleri yerel `data/real/`
+klasöründe paketlenmiştir:
+
+| Veri seti | Kaynak |
+|---|---|
+| Müzik | BayesRules/Rdatasets Spotify verisi |
+| Otomobil | Seaborn `mpg.csv` |
+| Spor | ddevetak Football Results Dataset |
+| Finans | Rdatasets/DJIA |
+| Gayrimenkul | Rdatasets/Ecdat Housing |
+| Film | Rdatasets/ggplot2movies |
+| E-Ticaret | Seaborn `diamonds.csv` |
+| Sağlık | Data packages health spending/life expectancy |
+| Hava | Rdatasets/mosaicData Weather |
+| Teknoloji | Plotly Apple finance charts |
+
+Gerçek veri örnekleri `data/real/` altında bulunur ve kaynakları uygulama içinde
+bağlantılıdır. Veri setlerinin lisansları ve kaynak koşulları farklı olabilir;
+bir paket veya depo lisansı, içindeki üçüncü taraf veriler için tek başına
+izin garantisi değildir. Lisans durumu doğrulanmamış kaynaklar uygulamada
+özellikle belirtilmiştir.
+
+Kaynak lisansı durumları:
+
+- Spor: Kaynak deposunda CC BY 4.0 belirtilmiştir.
+- Sağlık: Kaynakta CC BY 4.0 belirtilmiştir.
+- Teknoloji: Plotly datasets deposu MIT lisanslıdır.
+- Müzik, otomobil, finans, gayrimenkul, film, e-ticaret ve hava: paket/depo
+  lisansları veya kaynak atıfları vardır; veri düzeyindeki yeniden dağıtım
+  koşulları ayrıca doğrulanmalıdır.
+
 Şarkıların ses özelliklerine (enerji, dans edilebilirlik, tempo, akustiklik vb.) göre ruh hâli kümeleri oluşturan, dört kümeleme algoritmasını ve dört sınıflandırıcıyı etkileşimli biçimde karşılaştıran bir Veri Madenciliği projesidir.
 
-Uygulama **tamamen çevrimdışı** çalışır; Spotify API veya başka bir ağ isteği yapmaz. Arayüz Türkçe ve koyu temalıdır (`layout="wide"`).
+Temel analizler çevrimdışı çalışır; Spotify API kullanılmaz. İsteğe bağlı canlı
+hava durumu sorgusu yalnızca kullanıcı istediğinde Open-Meteo'ya ağ isteği yapar
+ve API anahtarı gerektirmez. Arayüz Türkçe ve koyu temalıdır (`layout="wide"`).
 
 ## Kurulum
 

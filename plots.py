@@ -42,7 +42,13 @@ def cluster_color(label: int) -> str:
     return PALETTE[int(label) % len(PALETTE)]
 
 
-def _hover_text(df: pd.DataFrame, labels: np.ndarray, mood_names: dict, probabilities=None) -> list:
+def _hover_text(
+    df: pd.DataFrame,
+    labels: np.ndarray,
+    mood_names: dict,
+    probabilities=None,
+    group_name: str = "Sanatçı",
+) -> list:
     """Noktalar için zengin hover metni üretir."""
     texts = []
     for i in range(len(df)):
@@ -50,7 +56,7 @@ def _hover_text(df: pd.DataFrame, labels: np.ndarray, mood_names: dict, probabil
         mood = mood_names.get(label, "Atanmadı") if mood_names else f"Küme {label}"
         parts = [
             f"<b>{df['track_name'].iloc[i]}</b>",
-            f"Sanatçı: {df['artists'].iloc[i]}",
+            f"{group_name}: {df['artists'].iloc[i]}",
             f"Küme: {label if label >= 0 else 'Gürültü'} — {mood}",
         ]
         if probabilities is not None:
@@ -74,11 +80,19 @@ def scatter_map(
     target_xy: Optional[tuple] = None,
     variance_ratio: Optional[float] = None,
     height: int = 560,
+    item_name: str = "Şarkı",
+    group_name: str = "Sanatçı",
 ) -> go.Figure:
     """PCA haritasını kümeler, merkezler ve vurgularla çizer."""
     fig = go.Figure()
     mood_names = mood_names or {}
-    hover = _hover_text(df, labels, mood_names, probabilities if algorithm == "GMM" else None)
+    hover = _hover_text(
+        df,
+        labels,
+        mood_names,
+        probabilities if algorithm == "GMM" else None,
+        group_name=group_name,
+    )
     labels_arr = None if labels is None else np.asarray(labels)
 
     if labels_arr is None:
@@ -141,10 +155,91 @@ def scatter_map(
     if variance_ratio is not None:
         x_title += f"  (%{variance_ratio * 100:.1f} toplam varyans)"
     fig.update_layout(
-        title=dict(text=f"<b>{algorithm}</b> · PCA ruh hâli haritası", font=dict(size=15, color="#E6EDF7"), x=0.01),
+        title=dict(
+            text=f"<b>{algorithm}</b> · PCA {item_name.lower()} haritası",
+            font=dict(size=15, color="#E6EDF7"),
+            x=0.01,
+        ),
         xaxis_title=x_title, yaxis_title=y_title,
     )
     return theme_fig(fig, height=height)
+
+
+def scatter_3d_map(
+    df: pd.DataFrame,
+    labels: Optional[np.ndarray],
+    mood_names: Optional[dict],
+    x_col: str,
+    y_col: str,
+    z_col: str,
+    feature_labels: Optional[dict] = None,
+    item_name: str = "Kayıt",
+    height: int = 620,
+) -> go.Figure:
+    """Aktif veri setinin gerçek sayısal sütunlarıyla etkileşimli 3B harita çizer."""
+    fig = go.Figure()
+    labels_arr = None if labels is None else np.asarray(labels)
+    labels_map = feature_labels or {}
+    names = mood_names or {}
+
+    if labels_arr is None:
+        fig.add_trace(go.Scatter3d(
+            x=df[x_col], y=df[y_col], z=df[z_col],
+            mode="markers",
+            marker=dict(size=3.5, color=NOISE_COLOR, opacity=0.72),
+            text=df["track_name"].astype(str) + "<br>" + df["artists"].astype(str),
+            hovertemplate="%{text}<br>"
+                           f"{labels_map.get(x_col, x_col)}: %{{x}}<br>"
+                           f"{labels_map.get(y_col, y_col)}: %{{y}}<br>"
+                           f"{labels_map.get(z_col, z_col)}: %{{z}}<extra></extra>",
+        ))
+    else:
+        for label in sorted(set(int(c) for c in labels_arr)):
+            mask = labels_arr == label
+            segment_name = "Gürültü (aykırı)" if label < 0 else names.get(label, f"Küme {label}")
+            fig.add_trace(go.Scatter3d(
+                x=df.loc[mask, x_col],
+                y=df.loc[mask, y_col],
+                z=df.loc[mask, z_col],
+                mode="markers",
+                marker=dict(
+                    size=4.2 if label >= 0 else 3.2,
+                    color=cluster_color(label),
+                    opacity=0.78 if label >= 0 else 0.42,
+                ),
+                name=segment_name,
+                text=df.loc[mask, "track_name"].astype(str) + "<br>" + df.loc[mask, "artists"].astype(str),
+                hovertemplate="%{text}<br>"
+                               f"{labels_map.get(x_col, x_col)}: %{{x}}<br>"
+                               f"{labels_map.get(y_col, y_col)}: %{{y}}<br>"
+                               f"{labels_map.get(z_col, z_col)}: %{{z}}<br>"
+                               f"Segment: {segment_name}<extra></extra>",
+            ))
+
+    fig.update_layout(
+        title=dict(
+            text=f"<b>3B veri evreni</b> · {item_name}",
+            font=dict(size=15, color="#E6EDF7"),
+            x=0.01,
+        ),
+        scene=dict(
+            bgcolor="rgba(0,0,0,0)",
+            xaxis=dict(title=labels_map.get(x_col, x_col), gridcolor=THEME["grid"]),
+            yaxis=dict(title=labels_map.get(y_col, y_col), gridcolor=THEME["grid"]),
+            zaxis=dict(title=labels_map.get(z_col, z_col), gridcolor=THEME["grid"]),
+        ),
+        height=height,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor=THEME["plot_bg"],
+        font=dict(color=THEME["text"], family="Inter, system-ui, -apple-system, sans-serif", size=12),
+        legend=dict(
+            bgcolor="rgba(17,28,49,0.85)",
+            bordercolor=THEME["border"],
+            borderwidth=1,
+        ),
+        margin=dict(l=20, r=20, t=55, b=20),
+    )
+    return fig
 
 
 def membership_bar(
@@ -274,9 +369,16 @@ def feature_importance_bar(importance_df: pd.DataFrame, feature_labels: dict) ->
     return theme_fig(fig, height=max(260, 36 * len(names) + 85), showlegend=False)
 
 
-def radar_plot(profile_df: pd.DataFrame, features: list, mood_names: dict, mode: str = "overlay") -> go.Figure:
+def radar_plot(
+    profile_df: pd.DataFrame,
+    features: list,
+    mood_names: dict,
+    mode: str = "overlay",
+    feature_labels: Optional[dict] = None,
+) -> go.Figure:
     """Kümelerin normalize ortalama profilini radar (polar) grafikle çizer."""
-    theta = [FEATURE_LABELS.get(f, f) for f in features] + [FEATURE_LABELS.get(features[0], features[0])]
+    labels = feature_labels or FEATURE_LABELS
+    theta = [labels.get(f, f) for f in features] + [labels.get(features[0], features[0])]
     clusters = profile_df["küme"].astype(int).tolist()
 
     if mode == "overlay" or len(clusters) == 1:

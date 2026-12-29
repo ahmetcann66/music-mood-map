@@ -261,20 +261,32 @@ def render_playlist(
     scaler,
     pca_model,
     signature: str,
+    target_features: tuple = ("energy", "valence"),
+    feature_labels: Optional[dict] = None,
+    target_title: str = "Ruh hâli çalma listesi",
 ):
-    """Sekme: enerji ve valence hedefine göre çalma listesi üretir ve CSV indirir."""
-    if not all(c in df.columns for c in ("energy", "valence")):
-        st.info("Çalma Listesi sekmesi `energy` ve `valence` sütunları gerektirir; bu sütunlar olmadığı için kapatıldı.")
+    """Sekme: hedef özellik değerlerine en yakın kayıtları listeler ve CSV indirir."""
+    feat1, feat2 = target_features
+    if not all(c in df.columns for c in (feat1, feat2)):
+        st.info(f"Bu bölüm `{feat1}` ve `{feat2}` sütunlarını gerektirir; sütunlar olmadığı için kapatıldı.")
         return
 
-    st.markdown('<div class="section-title">Ruh hâli çalma listesi</div>', unsafe_allow_html=True)
-    st.caption("Hedef enerji ve neşeye en yakın şarkılar")
+    labels_map = feature_labels or {}
+    is_music = (feat1, feat2) == ("energy", "valence")
+    st.markdown(f'<div class="section-title">{target_title}</div>', unsafe_allow_html=True)
+    st.caption("Hedef değerlere en yakın kayıtlar")
 
+    def slider_bounds(col: str):
+        lo, hi = float(df[col].min()), float(df[col].max())
+        return (0.0, 1.0, 0.01) if is_music else (lo, hi, max((hi - lo) / 100, 0.001))
+
+    lo1, hi1, step1 = slider_bounds(feat1)
+    lo2, hi2, step2 = slider_bounds(feat2)
     e1, e2, e3 = st.columns(3)
     with e1:
-        target_energy = st.slider("Enerji", 0.0, 1.0, 0.75, 0.01, key="pl_energy")
+        t1 = st.slider(labels_map.get(feat1, feat1), lo1, hi1, float(df[feat1].mean()), step1, key="pl_energy")
     with e2:
-        target_valence = st.slider("Neşe (valence)", 0.0, 1.0, 0.65, 0.01, key="pl_valence")
+        t2 = st.slider(labels_map.get(feat2, feat2), lo2, hi2, float(df[feat2].mean()), step2, key="pl_valence")
     with e3:
         limit = st.slider("Liste uzunluğu", 10, 50, 15, key="pl_limit")
 
@@ -287,25 +299,30 @@ def render_playlist(
 
     mask = np.ones(len(df), dtype=bool) if not selected_clusters else np.isin(labels, selected_clusters)
     idx = np.where(mask)[0]
-    dist = np.hypot(df["energy"].to_numpy()[idx] - target_energy, df["valence"].to_numpy()[idx] - target_valence)
+    span1 = max(hi1 - lo1, 1e-9)
+    span2 = max(hi2 - lo2, 1e-9)
+    dist = np.hypot(
+        (df[feat1].to_numpy()[idx] - t1) / span1,
+        (df[feat2].to_numpy()[idx] - t2) / span2,
+    )
     top_local = np.argsort(dist)[:limit]
     chosen = idx[top_local]
 
     result = df.iloc[chosen][["track_name", "artists"]].copy()
-    result.insert(2, "ruh hâli", [mood_names.get(int(c), f"Küme {c}") for c in labels[chosen]])
-    result["enerji"] = df.iloc[chosen]["energy"].round(3).tolist()
-    result["valence"] = df.iloc[chosen]["valence"].round(3).tolist()
+    result.insert(2, "ruh hâli" if is_music else "küme", [mood_names.get(int(c), f"Küme {c}") for c in labels[chosen]])
+    result["enerji" if is_music else labels_map.get(feat1, feat1)] = df.iloc[chosen][feat1].round(3).tolist()
+    result["valence" if is_music else labels_map.get(feat2, feat2)] = df.iloc[chosen][feat2].round(3).tolist()
     result["uzaklık"] = np.round(dist[top_local], 3)
 
     vector = np.array(df[features].median().to_numpy(dtype=float), copy=True)
-    for col, value in (("energy", target_energy), ("valence", target_valence)):
+    for col, value in ((feat1, t1), (feat2, t2)):
         if col in features:
             vector[features.index(col)] = value
     target_xy = tuple(pca_model.transform(scaler.transform(vector.reshape(1, -1)))[0].tolist())
 
     st.plotly_chart(
         plots.scatter_map(
-            df, pca_coords, labels, "Çalma Listesi",
+            df, pca_coords, labels, "Hedef",
             mood_names=mood_names, highlight_idx=list(chosen),
             target_xy=target_xy, variance_ratio=None, height=430,
         ), width="stretch", key="playlist_map",
@@ -315,7 +332,7 @@ def render_playlist(
     st.download_button(
         "⬇️ CSV indir",
         data=csv_bytes,
-        file_name="ruh_hali_calma_listesi.csv",
+        file_name="ruh_hali_calma_listesi.csv" if is_music else "hedefe_yakin_kayitlar.csv",
         mime="text/csv",
         key="playlist_download",
     )
@@ -326,7 +343,13 @@ def cached_profile(df: pd.DataFrame, labels: tuple, features: tuple) -> pd.DataF
     return cl.cluster_profiles(df, np.array(labels), list(features))
 
 
-def render_radar(df: pd.DataFrame, labels: np.ndarray, features: list, mood_names: dict):
+def render_radar(
+    df: pd.DataFrame,
+    labels: np.ndarray,
+    features: list,
+    mood_names: dict,
+    feature_labels: Optional[dict] = None,
+):
     """Harita sekmesi altı: kümelerin normalize ortalama özellik profilini radarla gösterir."""
     st.markdown('<div class="section-title">Küme profili</div>', unsafe_allow_html=True)
     st.caption("Özellik ortalamaları 0–1’e normalize edilir · gürültü hariç")
@@ -337,7 +360,13 @@ def render_radar(df: pd.DataFrame, labels: np.ndarray, features: list, mood_name
 
     mode = st.radio("Görünüm", ["Hepsi üst üste", "Küme küme ayrı"], horizontal=True, key="radar_mode")
     st.plotly_chart(
-        plots.radar_plot(profile, features, mood_names, "overlay" if mode == "Hepsi üst üste" else "separate"),
+        plots.radar_plot(
+            profile,
+            features,
+            mood_names,
+            "overlay" if mode == "Hepsi üst üste" else "separate",
+            feature_labels=feature_labels,
+        ),
         width="stretch", key="radar_chart",
     )
     chips = "".join(

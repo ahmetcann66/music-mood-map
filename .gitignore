@@ -2,5 +2,6 @@ data/tracks.csv
 __pycache__/
 *.py[cod]
 .venv/
+.venv-win/
 .streamlit/secrets.toml
 .DS_Store

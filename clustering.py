@@ -6,6 +6,7 @@ import pandas as pd
 from sklearn.cluster import AgglomerativeClustering, DBSCAN, KMeans
 from sklearn.mixture import GaussianMixture
 from sklearn.metrics import silhouette_score
+from sklearn.neighbors import NearestNeighbors
 
 from config import MAX_HIERARCHICAL_ROWS, MAX_SILHOUETTE_ROWS, RANDOM_STATE
 
@@ -68,6 +69,22 @@ def run_hierarchical(
         "n_clusters": int(len(np.unique(labels))),
         "noise_count": 0,
         "note": note,
+    }
+
+
+def suggest_dbscan_params(X: np.ndarray, min_samples: int = 8) -> dict:
+    """Ölçeklenmiş veride k-uzaklık eğrisinin %90 yüzdelik değerinden eps önerir."""
+    min_samples = max(2, min(int(min_samples), len(X)))
+    neighbors = NearestNeighbors(n_neighbors=min_samples)
+    neighbors.fit(X)
+    distances = neighbors.kneighbors(X, return_distance=True)[0]
+    kth_distance = np.sort(distances[:, -1])
+    eps = float(np.percentile(kth_distance, 90))
+    eps = max(0.05, eps)
+    return {
+        "eps": round(eps, 3),
+        "min_samples": min_samples,
+        "method": "k-uzaklık yüzdelik %90",
     }
 
 
@@ -162,10 +179,12 @@ def silhouette_for_k(X: np.ndarray, algorithm: str, k: int) -> Optional[float]:
     return score
 
 
-def suggest_mood_names(labels: np.ndarray, df: pd.DataFrame, features: list) -> dict:
-    """Küme ortalamalarına göre otomatik Türkçe ruh hâli adları önerir."""
+def suggest_mood_names(labels: np.ndarray, df: pd.DataFrame, features: list,
+                       feature_labels: Optional[dict] = None) -> dict:
+    """Küme ortalamalarına göre otomatik Türkçe küme/ruh hâli adları önerir."""
     names = {}
     used = set()
+    labels_map = feature_labels or {}
     has_core = all(col in df.columns for col in ["energy", "valence", "acousticness"])
 
     for cluster in sorted(set(int(c) for c in labels)):
@@ -201,8 +220,15 @@ def suggest_mood_names(labels: np.ndarray, df: pd.DataFrame, features: list) -> 
                 base = "Dengeli ve orta tempolu"
         else:
             means = group[features].mean()
-            highest = means.idxmax() if len(means) else None
-            base = f"{highest} ağırlıklı" if highest else f"Küme {cluster + 1}"
+            overall = df[features].mean()
+            spread = df[features].std().replace(0, 1)
+            z = (means - overall) / spread
+            top = z.sort_values(ascending=False).head(2).index.tolist()
+            if top:
+                parts = [f"Yüksek {labels_map.get(c, c)}" if z[c] > 0.3 else f"Düşük {labels_map.get(c, c)}" for c in top]
+                base = " · ".join(parts)
+            else:
+                base = f"Küme {cluster + 1}"
 
         name = base
         if name in used and "tempo" in group.columns:

@@ -18,6 +18,7 @@ from config import (
     SAMPLE_CSV,
     TRACKS_CSV,
 )
+import datasets
 from make_demo_data import generate_demo_data
 
 
@@ -156,3 +157,80 @@ def compute_pca(X_scaled: np.ndarray, n_components: int = 2) -> Tuple[np.ndarray
 def available_features(df: pd.DataFrame) -> list:
     """Veride bulunan ve sayısal olan standart özellikleri döndürür."""
     return [col for col in FEATURE_COLUMNS if col in df.columns and pd.api.types.is_numeric_dtype(df[col])]
+
+
+@st.cache_data(show_spinner=False)
+def load_dataset(dataset_id: str):
+    """Hazır veri setini ve ona ait etiket/hedef bilgilerini döndürür."""
+    spec = datasets.get_spec(dataset_id)
+    df = load_real_dataset(dataset_id)
+    source_label = f"{spec.source_name}"
+    is_demo = False
+    return df, source_label, is_demo, spec.labels, spec.target_features, spec.target_title
+
+
+@st.cache_data(show_spinner=False)
+def load_real_dataset(dataset_id: str) -> pd.DataFrame:
+    """İndirilen gerçek CSV'yi aktif veri setinin ortak kayıt şemasına getirir."""
+    spec = datasets.get_spec(dataset_id)
+    path = DATA_DIR / "real" / spec.real_file
+    if not path.exists():
+        raise FileNotFoundError(
+            f"{spec.name} için gerçek veri dosyası bulunamadı: {path.name}"
+        )
+    df = pd.read_csv(path, encoding="utf-8-sig", low_memory=False)
+
+    if dataset_id == "muzik":
+        df = df.rename(columns={
+            "title": "track_name",
+            "artist": "artists",
+            "genre": "track_genre",
+        })
+    elif dataset_id == "otomobil":
+        df = df.rename(columns={"name": "track_name", "origin": "artists"})
+        for col in spec.features:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+    elif dataset_id == "spor":
+        df["track_name"] = df["home_team"].astype(str) + " vs " + df["away_team"].astype(str)
+        df["artists"] = df["league_name"].fillna(df["country"]).astype(str)
+        df["first_goal_time"] = pd.to_numeric(df["first_goal_time"], errors="coerce")
+    elif dataset_id == "finans":
+        dates = pd.to_datetime(df["date"], errors="coerce")
+        df["track_name"] = df["date"].astype(str)
+        df["artists"] = "DJIA"
+        df["year"] = dates.dt.year
+        df["month"] = dates.dt.month
+        df["value"] = pd.to_numeric(df["value"], errors="coerce")
+    elif dataset_id == "gayrimenkul":
+        df["track_name"] = "Konut " + df["rownames"].astype(str)
+        df["artists"] = df["prefarea"].fillna("Belirtilmedi").astype(str)
+        for col in spec.features:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+    elif dataset_id == "film":
+        df["track_name"] = df["title"].astype(str)
+        df["artists"] = df["mpaa"].fillna("Belirtilmedi").astype(str)
+        for col in spec.features:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+    elif dataset_id == "eticaret":
+        df["track_name"] = "Elmas " + (df.index + 1).astype(str)
+        df["artists"] = df["cut"].fillna("Belirtilmedi").astype(str)
+        for col in spec.features:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+    elif dataset_id == "saglik":
+        df["track_name"] = df["country"].astype(str) + " · " + df["year"].astype(str)
+        df["artists"] = df["country_code"].fillna("Ülke").astype(str)
+        for col in spec.features:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+    elif dataset_id == "hava":
+        df["track_name"] = df["city"].astype(str) + " · " + df["date"].astype(str)
+        df["artists"] = df["city"].astype(str)
+        df["precip"] = df["precip"].fillna(0)
+        for col in spec.features:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+    elif dataset_id == "teknoloji":
+        df["track_name"] = df["Date"].astype(str)
+        df["artists"] = "Apple"
+        for col in spec.features:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+
+    return df.reset_index(drop=True)
