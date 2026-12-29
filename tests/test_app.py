@@ -55,6 +55,7 @@ class StreamlitAppTests(unittest.TestCase):
             app.run()
         self.assertFalse(app.exception)
         self.assertGreaterEqual(len(app.tabs), 7)
+        self.assertTrue(any("Özellik istatistikleri" in expander.label for expander in app.expander))
 
     def test_selecting_another_dataset_from_landing_updates_sidebar_selection(self):
         app = AppTest.from_file(self.app_path, default_timeout=30).run()

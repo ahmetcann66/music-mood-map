@@ -79,24 +79,33 @@ def render_domain_overview(
     clean_df: pd.DataFrame,
     features: list,
 ) -> None:
-    """Aktif veri alanına özel özet metrikleri gösterir."""
+    """Aktif veri alanının temel metriklerini ve özellik istatistiklerini gösterir."""
     st.markdown(
         f'<div class="section-title">{spec.icon} {spec.name} keşif özeti</div>',
         unsafe_allow_html=True,
     )
     c1, c2, c3 = st.columns(3)
     c1.metric("Kaynak kayıt", f"{len(raw_df):,}")
-    c2.metric("Analiz kaydı", f"{len(clean_df):,}")
+    c2.metric("Analiz için kullanılan kayıt", f"{len(clean_df):,}")
     c3.metric("Kullanılan ölçüt", len(features))
 
-    metric_cols = st.columns(min(3, len(features)))
-    for col, feature in zip(metric_cols, features[:3]):
+    feature_stats = []
+    for feature in features:
         series = pd.to_numeric(clean_df[feature], errors="coerce").dropna()
         if series.empty:
             continue
-        label = spec.labels.get(feature, feature)
-        with col:
-            st.metric(label, f"{series.mean():.2g}", f"medyan {series.median():.2g}")
+        feature_stats.append(
+            {
+                "Ölçüt": spec.labels.get(feature, feature),
+                "Ortalama": f"{series.mean():.2g}",
+                "Medyan": f"{series.median():.2g}",
+            }
+        )
+
+    if feature_stats:
+        with st.expander(f"Özellik istatistikleri · {len(feature_stats)} ölçüt", expanded=False):
+            st.caption("Değerler, analiz için kullanılan temizlenmiş örnek üzerinden hesaplanır.")
+            st.dataframe(pd.DataFrame(feature_stats), width="stretch", hide_index=True)
 
 
 @st.cache_data(ttl=900, show_spinner=False)
