@@ -5,6 +5,7 @@ import sys
 from streamlit.testing.v1 import AppTest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import data_utils as du
 import datasets
 
 
@@ -74,6 +75,23 @@ class StreamlitAppTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertGreaterEqual(len(app.tabs), 7)
         self.assertTrue(any("Özellik istatistikleri" in expander.label for expander in app.expander))
+
+    def test_music_energy_slider_changes_mood_prediction(self):
+        app = AppTest.from_file(self.app_path, default_timeout=60)
+        app.session_state["active_dataset"] = "muzik"
+        app.run()
+
+        energy_range = du.load_real_dataset("muzik")["energy"]
+        low_energy = next(slider for slider in app.slider if slider.label == "Enerji" and slider.key is None)
+        low_energy.set_value(float(energy_range.min())).run()
+        low_prediction = next(element.value for element in app.success if "Tahmin" in str(element.value))
+
+        high_energy = next(slider for slider in app.slider if slider.label == "Enerji" and slider.key is None)
+        high_energy.set_value(float(energy_range.max())).run()
+        high_prediction = next(element.value for element in app.success if "Tahmin" in str(element.value))
+
+        self.assertFalse(app.exception)
+        self.assertNotEqual(low_prediction, high_prediction)
 
     def test_selecting_another_dataset_from_landing_updates_sidebar_selection(self):
         app = AppTest.from_file(self.app_path, default_timeout=30).run()

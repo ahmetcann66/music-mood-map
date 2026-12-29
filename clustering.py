@@ -186,6 +186,11 @@ def suggest_mood_names(labels: np.ndarray, df: pd.DataFrame, features: list,
     used = set()
     labels_map = feature_labels or {}
     has_core = all(col in df.columns for col in ["energy", "valence", "acousticness"])
+    core_scales = {}
+    if has_core:
+        for col in ("energy", "valence", "acousticness"):
+            maximum = pd.to_numeric(df[col], errors="coerce").max()
+            core_scales[col] = 100.0 if pd.notna(maximum) and maximum > 1.5 else 1.0
 
     for cluster in sorted(set(int(c) for c in labels)):
         if cluster < 0:
@@ -193,9 +198,9 @@ def suggest_mood_names(labels: np.ndarray, df: pd.DataFrame, features: list,
             continue
         group = df.iloc[np.where(labels == cluster)[0]]
         if has_core:
-            energy = float(group["energy"].mean())
-            valence = float(group["valence"].mean())
-            acoustic = float(group["acousticness"].mean())
+            energy = float(group["energy"].mean()) / core_scales["energy"]
+            valence = float(group["valence"].mean()) / core_scales["valence"]
+            acoustic = float(group["acousticness"].mean()) / core_scales["acousticness"]
             if energy >= 0.70 and valence >= 0.65:
                 base = "Enerjik ve neşeli"
             elif energy >= 0.70 and valence < 0.35:

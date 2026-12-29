@@ -54,6 +54,23 @@ class RealDatasetTests(unittest.TestCase):
         self.assertEqual(marker.name, "Yeni araç tahmini")
         self.assertIn("Yeni araç tahmini", marker.hovertemplate)
 
+    def test_music_mood_names_are_scale_independent(self):
+        frame = pd.DataFrame({
+            "energy": [80, 75, 20, 25],
+            "valence": [80, 70, 20, 25],
+            "acousticness": [20, 25, 80, 75],
+            "tempo": [100, 120, 100, 120],
+        })
+        labels = np.array([0, 0, 1, 1])
+        features = list(frame.columns)
+        percentage_names = cl.suggest_mood_names(labels, frame, features)
+
+        normalized_frame = frame.copy()
+        normalized_frame[["energy", "valence", "acousticness"]] /= 100
+        normalized_names = cl.suggest_mood_names(labels, normalized_frame, features)
+
+        self.assertEqual(percentage_names, normalized_names)
+
     def test_every_dataset_runs_kmeans_pipeline(self):
         for spec in datasets.DATASET_CATALOG:
             with self.subTest(dataset=spec.id):
