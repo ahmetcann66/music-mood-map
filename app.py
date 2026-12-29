@@ -161,6 +161,7 @@ def render_domain_comparison(spec, df: pd.DataFrame) -> None:
         "saglik": ("health_spending_per_person_ppp", "life_expectancy_years", "Kişi başı sağlık harcaması", "Yaşam beklentisi"),
         "hava": ("avg_temp", "precip", "Ortalama sıcaklık", "Yağış"),
         "teknoloji": ("Date", "AAPL.Close", "Tarih", "Apple kapanış"),
+        "sarap": ("alcohol", "quality", "Alkol (%)", "Kalite puanı"),
     }
     if spec.id not in charts:
         return

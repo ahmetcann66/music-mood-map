@@ -178,7 +178,12 @@ def load_real_dataset(dataset_id: str) -> pd.DataFrame:
         raise FileNotFoundError(
             f"{spec.name} için gerçek veri dosyası bulunamadı: {path.name}"
         )
-    df = pd.read_csv(path, encoding="utf-8-sig", low_memory=False)
+    df = pd.read_csv(
+        path,
+        sep=";" if dataset_id == "sarap" else ",",
+        encoding="utf-8-sig",
+        low_memory=False,
+    )
 
     if dataset_id == "muzik":
         df = df.rename(columns={
@@ -231,6 +236,11 @@ def load_real_dataset(dataset_id: str) -> pd.DataFrame:
         df["track_name"] = df["Date"].astype(str)
         df["artists"] = "Apple"
         for col in spec.features:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+    elif dataset_id == "sarap":
+        df["track_name"] = [f"Kırmızı şarap {i + 1}" for i in range(len(df))]
+        df["artists"] = "Kalite " + df["quality"].astype(str)
+        for col in (*spec.features, "quality"):
             df[col] = pd.to_numeric(df[col], errors="coerce")
 
     return df.reset_index(drop=True)

@@ -1,4 +1,4 @@
-"""Çevrimdışı, tekrar üretilebilir 10 hazır veri seti ve katalog tanımları."""
+"""Çevrimdışı, tekrar üretilebilir hazır veri setleri ve katalog tanımları."""
 
 from dataclasses import dataclass
 import numpy as np
@@ -321,6 +321,22 @@ DATASET_CATALOG = (
         source_url="https://github.com/plotly/datasets/blob/master/finance-charts-apple.csv",
         source_license="MIT",
         real_file="apple.csv",
+    ),
+    DatasetSpec(
+        id="sarap", name="Şarap Kalitesi", icon="🍷",
+        description="Portekiz kırmızı şarap örneklerini kimyasal ölçümler ve kalite puanıyla inceleyin.",
+        item_name="Şarap örneği", group_name="Kalite",
+        features=("fixed acidity","volatile acidity","citric acid","residual sugar","chlorides",
+                  "free sulfur dioxide","total sulfur dioxide","alcohol","density","pH","sulphates"),
+        labels={"fixed acidity":"Sabit asitlik","volatile acidity":"Uçucu asitlik","citric acid":"Sitrik asit",
+                "residual sugar":"Kalan şeker","chlorides":"Klorür","free sulfur dioxide":"Serbest SO₂",
+                "total sulfur dioxide":"Toplam SO₂","alcohol":"Alkol (%)","density":"Yoğunluk",
+                "pH":"pH","sulphates":"Sülfat","quality":"Kalite puanı"},
+        target_features=("alcohol","quality"), target_title="Alkol ve kalite hedefindeki şarap örnekleri",
+        centers=(),
+        source_name="UCI Wine Quality · Cortez et al. (2009)", source_kind="Gerçek veri",
+        source_url="https://archive.ics.uci.edu/dataset/186/wine+quality",
+        source_license="CC BY 4.0 · Cortez et al. (2009)", real_file="winequality-red.csv",
     ),
 )
 

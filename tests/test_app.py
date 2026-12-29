@@ -13,10 +13,21 @@ class StreamlitAppTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app_path = str(Path(__file__).resolve().parents[1] / "app.py")
 
-    def test_landing_page_has_ten_dataset_choices(self):
+    def test_landing_page_shows_all_dataset_choices(self):
         app = AppTest.from_file(self.app_path, default_timeout=30).run()
         self.assertFalse(app.exception)
-        self.assertGreaterEqual(len(app.button), 10)
+        self.assertGreaterEqual(len(app.button), len(datasets.DATASET_CATALOG))
+
+    def test_wine_quality_dataset_can_be_opened(self):
+        app = AppTest.from_file(self.app_path, default_timeout=30).run()
+        wine_button = next(button for button in app.button if button.key == "open_dataset_sarap")
+
+        wine_button.click().run()
+
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state["active_dataset"], "sarap")
+        self.assertEqual(app.session_state["dataset_switcher"], "sarap")
+        self.assertGreaterEqual(len(app.tabs), 7)
 
     def test_music_dataset_can_be_opened(self):
         app = AppTest.from_file(self.app_path, default_timeout=30).run()

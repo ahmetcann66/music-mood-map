@@ -2,8 +2,8 @@
 
 ## Veri Keşif Platformu
 
-Uygulama ilk ekranda 10 veri alanı sunar: müzik, otomobil, spor, finans,
-gayrimenkul, film, e-ticaret, sağlık ve yaşam, hava ve teknoloji.
+Uygulama ilk ekranda 11 veri alanı sunar: müzik, otomobil, spor, finans,
+gayrimenkul, film, e-ticaret, sağlık ve yaşam, hava, teknoloji ve şarap kalitesi.
 
 Her veri alanı kendi özellik adları, hedef alanları ve açıklayıcı başlığıyla
 kümeleme, sınıflandırma, PCA haritası ve hedef arama sekmelerine bağlanır.
@@ -15,7 +15,7 @@ haritası ve kullanıcı tarafından seçilen 3 eksenli 3B Plotly evreni bulunur
 
 `Müzik Ruh Hâli` yerel `tracks.csv`/`tracks_demo.csv` verisini kullanabilir.
 
-İlk sürümde on veri setinin gerçek CSV örnekleri yerel `data/real/`
+Veri setlerinin gerçek CSV örnekleri yerel `data/real/`
 klasöründe paketlenmiştir:
 
 | Veri seti | Kaynak |
@@ -30,6 +30,7 @@ klasöründe paketlenmiştir:
 | Sağlık | Data packages health spending/life expectancy |
 | Hava | Rdatasets/mosaicData Weather |
 | Teknoloji | Plotly Apple finance charts |
+| Şarap Kalitesi | UCI Machine Learning Repository |
 
 Gerçek veri örnekleri `data/real/` altında bulunur ve kaynakları uygulama içinde
 bağlantılıdır. Veri setlerinin lisansları ve kaynak koşulları farklı olabilir;
@@ -41,10 +42,17 @@ Kaynak lisansı durumları:
 
 - Spor: Kaynak deposunda CC BY 4.0 belirtilmiştir.
 - Sağlık: Kaynakta CC BY 4.0 belirtilmiştir.
+- Şarap Kalitesi: UCI kaynak sayfasında CC BY 4.0 belirtilmiştir; Cortez ve
+  arkadaşlarının 2009 veri setidir. CSV ayıracı analiz için noktalı virgülden
+  otomatik olarak okunur.
 - Teknoloji: Plotly datasets deposu MIT lisanslıdır.
 - Müzik, otomobil, finans, gayrimenkul, film, e-ticaret ve hava: paket/depo
   lisansları veya kaynak atıfları vardır; veri düzeyindeki yeniden dağıtım
   koşulları ayrıca doğrulanmalıdır.
+
+Şarap verisi atfı: Cortez, P., Cerdeira, A., Almeida, F., Matos, T., & Reis, J.
+(2009). *Wine Quality* [Dataset]. UCI Machine Learning Repository.
+https://doi.org/10.24432/C56S3T. Lisans: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 Şarkıların ses özelliklerine (enerji, dans edilebilirlik, tempo, akustiklik vb.) göre ruh hâli kümeleri oluşturan, dört kümeleme algoritmasını ve dört sınıflandırıcıyı etkileşimli biçimde karşılaştıran bir Veri Madenciliği projesidir.
 

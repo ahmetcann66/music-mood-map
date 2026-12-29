@@ -10,7 +10,7 @@ import datasets
 
 class RealDatasetTests(unittest.TestCase):
     def test_all_dataset_catalog_entries_load_real_files(self):
-        self.assertEqual(len(datasets.DATASET_CATALOG), 10)
+        self.assertEqual(len(datasets.DATASET_CATALOG), 11)
         for spec in datasets.DATASET_CATALOG:
             with self.subTest(dataset=spec.id):
                 real_path = Path(du.DATA_DIR) / "real" / spec.real_file
@@ -22,6 +22,18 @@ class RealDatasetTests(unittest.TestCase):
                 self.assertTrue(labels)
                 self.assertTrue(target)
                 self.assertTrue(title)
+
+    def test_uci_wine_quality_dataset_is_loaded_with_quality_target(self):
+        df, source, is_demo, labels, target, title = du.load_dataset("sarap")
+
+        self.assertFalse(is_demo)
+        self.assertEqual(len(df), 1599)
+        self.assertTrue(source.startswith("UCI Wine Quality"))
+        self.assertEqual(target, ("alcohol", "quality"))
+        self.assertIn("quality", df.columns)
+        self.assertTrue(np.isfinite(df[list(datasets.get_spec("sarap").features)].to_numpy()).all())
+        self.assertEqual((df["quality"].min(), df["quality"].max()), (3, 8))
+        self.assertTrue(title)
 
     def test_every_dataset_runs_kmeans_pipeline(self):
         for spec in datasets.DATASET_CATALOG:
