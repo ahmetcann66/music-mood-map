@@ -1,4 +1,4 @@
-# Müzik Ruh Hâli Haritası (Music Mood Map)
+# VeriAtlas — Veri Keşif Platformu
 
 ## Veri Keşif Platformu
 

@@ -1,4 +1,4 @@
-"""Müzik Ruh Hâli Haritası için sabitler, sütun eşlemesi ve tema ayarları."""
+"""VeriAtlas için sabitler, sütun eşlemesi ve tema ayarları."""
 
 from pathlib import Path
 
@@ -145,7 +145,7 @@ APP_CSS = f"""
   .ds-card {{ background: {THEME['surface']}; border: 1px solid {THEME['border']}; border-radius: 14px;
       padding: 16px; color: {THEME['text']}; }}
   .ds-card-icon {{ font-size: 1.6rem; }}
-  .ds-card-title {{ font-size: 1rem; font-weight: 700; margin: .35rem 0 .2rem; }}
+  .ds-card-title {{ font-size: 1rem; font-weight: 700; line-height: 1.35; margin: .65rem 0 .3rem; }}
   .ds-card-desc {{ font-size: .82rem; color: {THEME['muted']}; line-height: 1.4; }}
   .preview-grid {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 12px 0 10px; }}
   .preview-metric {{ min-width: 0; background: #0E1729; border: 1px solid {THEME['border']}; border-radius: 9px;

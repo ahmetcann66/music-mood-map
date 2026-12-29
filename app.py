@@ -1,4 +1,4 @@
-"""Müzik Ruh Hâli Haritası · Streamlit giriş noktası ve sekmeler."""
+"""VeriAtlas · Streamlit giriş noktası ve sekmeler."""
 
 import numpy as np
 import pandas as pd
@@ -29,7 +29,7 @@ from config import (
 )
 
 st.set_page_config(
-    page_title="Music Mood Map · Veri Keşif Platformu",
+    page_title="VeriAtlas · Veri Keşif Platformu",
     page_icon="🧭",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -66,7 +66,7 @@ def cached_grid_search(X_train: np.ndarray, y_train: np.ndarray, X_test: np.ndar
 
 def render_header(source_label: str, is_demo: bool, spec=None) -> None:
     """Üst başlık ve veri kaynağı bilgisi."""
-    title = spec.name if spec else "Müzik Ruh Hâli Haritası"
+    title = spec.name if spec else "VeriAtlas"
     st.markdown(f'<div class="mood-title">{title}</div>', unsafe_allow_html=True)
     st.caption(f"{spec.description if spec else 'Şarkıları ses özelliklerine göre kümele ve sınıflandır'} · Kaynak: **{source_label}** · Çevrimdışı")
     if is_demo:
@@ -254,7 +254,7 @@ def render_sidebar(
 ):
     """Ortak özellik ve algoritma ayarlarını kenar çubuğunda toplar."""
     st.sidebar.markdown(
-        '<div class="sidebar-brand"><span>◉</span><div><b>Music Mood Map</b><small>Veri keşif platformu</small></div></div>',
+        '<div class="sidebar-brand"><span>◉</span><div><b>VeriAtlas</b><small>Veri keşif platformu</small></div></div>',
         unsafe_allow_html=True,
     )
     dataset_options = {spec.id: f"{spec.icon} {spec.name}" for spec in datasets.DATASET_CATALOG}
